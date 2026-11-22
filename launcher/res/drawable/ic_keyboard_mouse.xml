@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Compact Keyboard + Mouse combined icon -->
+    <path
+        android:fillColor="#9AA0A6"
+        android:pathData="M3,5C1.9,5 1,5.9 1,7v8c0,1.1 0.9,2 2,2h10v-2H3V7h13v2h2V7c0,-1.1 -0.9,-2 -2,-2H3zM5,9h2v2H5V9zM8,9h2v2H8V9zM11,9h2v2h-2V9zM5,12h7v2H5v-2z" />
+    <path
+        android:fillColor="#9AA0A6"
+        android:pathData="M19,10c-2.21,0 -4,1.79 -4,4v4c0,2.21 1.79,4 4,4s4,-1.79 4,-4v-4c0,-2.21 -1.79,-4 -4,-4zM18.25,11.6v2.9h-1.75v-0.5c0,-1.18 0.72,-2.18 1.75,-2.4zM21.5,14.5h-1.75v-2.9c1.03,0.22 1.75,1.22 1.75,2.4v0.5zM21.5,18c0,1.38 -1.12,2.5 -2.5,2.5S16.5,19.38 16.5,18v-2h5v2z" />
+</vector>

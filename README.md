@@ -1,0 +1,243 @@
+# onn. TV Stick Clean Launcher (`TV Home`)
+
+A fast, ad-free, Apple TV & Material You-inspired replacement launcher and Quick Settings control center tailored for the **onn. Full HD Streaming Device (Android 14 / Google TV)** — and compatible with onn. 4K / 4K Pro and other Android TV 11+ / Google TV devices.
+
+Install everything over Wi-Fi in **one command** on **Windows, macOS, or Linux** — no Android Studio, no Gradle, no JDK, and no `adb` binary required. 100% reversible and designed with strict **Android 14 bootloop safety guards**.
+
+![Clean Home Screen with Favorites Dock and Nature Wallpaper](docs/images/home_screen.jpg)
+
+---
+
+## Showcase
+
+| Quick Settings + Material You Media Player | Bluetooth Panel (Device Icons & Remote Setup) |
+|---|---|
+| ![Quick Settings and Media Player](docs/images/quick_settings.jpg) | ![Bluetooth Panel](docs/images/bluetooth_panel.jpg) |
+
+| Floating Sleep Timer (Radio Buttons) | Home Settings Slide-Over Drawer |
+|---|---|
+| ![Sleep Timer](docs/images/sleep_timer.jpg) | ![Home Settings Drawer](docs/images/home_settings.jpg) |
+
+| Remappable Remote Buttons (Separated Actions & Apps) |
+|---|
+| ![Remote Button Picker](docs/images/remote_actions.jpg) |
+
+---
+
+## Features
+
+### Minimal, Fast Home Screen
+- **Zero ads & zero recommendations** — clean clock, greeting, date, top-right status pills (Wi-Fi, Screensaver, Settings), and a 5-slot **Favorites Bar** dock.
+- **12 curated 1080p nature wallpapers** from Wikimedia Commons that smoothly crossfade every 10 minutes (or cycle on demand from Home Settings / remote shortcut).
+- **Inline Favorites Bar Editor** — hold `OK` on any app card (or open **Home Settings → Edit Favorites Bar Layout**) to move, swap, add, or remove docked apps directly from your couch.
+- **Adaptive single-ring focus highlight** — dark obsidian border on bright/white app banners (YouTube, Netflix, Play Store, YouTube Music) and crisp white border on dark banners (Apple TV, Disney+, Spotify, Prime Video), with smooth single-motion scaling and zero double-highlight artifacts.
+- **Built-in Auto Screensaver** — configurable Home idle timeout (`Off`, `1`, `2`, `5`, `10`, `15` minutes) with instant wake on any remote button without triggering background menus.
+
+### Quick Settings Control Center & Material You Media Player
+- **Compact floating Control Center** (`Wi-Fi`, `Bluetooth`, `Sleep Timer`, `Screensaver`, `Audio Output`, `Home Settings`) plus quick header shortcuts for **Google TV Quick Settings** and **All Settings** with clean borderless highlight labels.
+- **Live Material You Media Player** — shows real-time album art, song/video title, artist, app badge, audio output pill, previous/play-pause/next transport buttons, and an animated squiggly progress bar for Spotify, YouTube Music, Plex, BitChord TV, and any Android MediaSession player.
+- **Embedded TV Notifications** — displays TV-relevant system, Play Store, and remote firmware alerts inside Quick Settings while filtering out Google Account sign-in noise.
+- **Auto-scaled to system font size** — cleanly adapts across Small, Default, Large, and Largest (`1.3×`) Android TV display/font scales, with automatic horizontal marquee on focused truncated titles and active Media Player cards.
+
+### Native Floating Sub-Panels
+- **Wi-Fi Panel:** Live status toggle, inline **Wi-Fi Details** inside the floating card (Forget, Signal strength, 2.4/5 GHz frequency, link speed, IP, MAC — no centered popup), top-3 available networks cap with **`Show all` / `See fewer`**, **`Quick Connect`** launching Google TV's native Easy Connect QR code screen, and native Google TV Wi-Fi connection screen when connecting to new networks.
+- **Bluetooth Panel:** Device-specific hardware icons (**D-Pad** for remotes/gamepads, **Headphones** for speakers/earbuds, **Keyboard & Mouse** for HID input devices, Bluetooth icon only for unknown devices), matching right-side **`DETAILS`** pill, **`Set up remote buttons`** launching Google TV's official IR/CEC setup, live BLE GATT battery % and firmware version readout, **Remote software (`Up to date` / `Update available`)** status, and automatic hiding of **`Disconnect`** on remotes so you never accidentally disconnect your remote.
+- **Sleep Timer:** Material Radio Buttons with `Off`, `15m`, `30m`, `45m`, `1h`, `1h 30m`, and `2h` presets.
+- **Audio Output:** Instant switching between **TV Speakers (HDMI)** and paired Bluetooth headphones/speakers with Material Radio Buttons.
+
+### Home Settings Drawer & Remote Button Remapping
+- Authentic Android TV right-side slide-over drawer with **Auto Screensaver** (Material Radio Buttons) and customizable **Profile** & **Live TV** remote buttons.
+- **16 built-in TV actions** separated clearly from **Installed Apps**, with dedicated vector icons for every action and real full-color launcher icons for every app:
+  - `Quick Settings`, `Google TV Panel`, `Wi-Fi Panel`, `Bluetooth Panel`, `Audio Output`, `Sleep Timer`, `Screensaver`, `Play / Pause Media`, `Next Track`, `Previous Track`, `Mute / Unmute Audio`, `Next Wallpaper`, `Accounts & Profiles`, `All TV Settings`, `Sleep TV (Standby)`, `Disabled (None)`, plus any installed TV app.
+
+---
+
+## Tested Hardware & Compatibility
+
+| Device | Android Version | Status |
+|---|---|---|
+| **onn. Full HD Streaming Device (`XNA`, 2023/2024/2025)** | Android 14 (API 34, build `URO4.260304.092`) | Primary target — thoroughly tested including cold reboots |
+| **onn. 4K / 4K Plus / 4K Pro** | Android TV 12 / 14 | Compatible (uses standard Android TV APIs & roles) |
+| **Other Google TV / Android TV devices** (Chromecast, Shield, TCL, Sony, Hisense, Xiaomi) | Android 11+ (API 30+) | Compatible (`python install.py` prompts before proceeding on non-onn models) |
+
+> Not compatible with Samsung Tizen, LG webOS, Roku, or Fire OS devices that block Accessibility Services.
+
+---
+
+## Quick Start (One-Command Setup)
+
+### Prerequisites
+- A computer running **Windows, macOS, or Linux** on the **same Wi-Fi network** as your TV stick.
+- **Python 3.8+** installed:
+  - **Windows:** `winget install Python.Python.3` (or download from [python.org](https://www.python.org/downloads/) — check *"Add python.exe to PATH"*).
+  - **macOS:** `brew install python3` (or Xcode Command Line Tools).
+  - **Linux:** `sudo apt install python3 python3-venv` (or your distro's equivalent).
+
+> You do **NOT** need Android Studio, Gradle, Java, or the `adb` command-line tool. The installer uses the pre-built open-source APK in `releases/` and auto-installs the pure-Python `adb-shell` client into a local `tools/venv/` folder on first run.
+
+---
+
+### Step 1 — Enable USB Debugging on Your onn. TV Stick
+1. On your TV, go to **Settings → System → About**.
+2. Scroll down to **Android TV OS build** and press **OK** **7 times** until it says *"You are now a developer!"*.
+3. Press **Back**, open **Developer options**, and turn **USB debugging** **ON**.
+4. *(Optional)* Note your TV's IP address under **Settings → Network & Internet → your Wi-Fi network** (the installer can also auto-scan your Wi-Fi to find it!).
+
+### Step 2 — Download This Repository
+```bash
+git clone https://github.com/Cedrickylo/onn-tvstick-cleanlauncher.git
+cd onn-tvstick-cleanlauncher
+```
+*(Or click **Code → Download ZIP** on GitHub and extract it.)*
+
+### Step 3 — Run the Installer
+**Windows (PowerShell / Command Prompt — or double-click `install.bat`):**
+```powershell
+python install.py
+```
+**macOS / Linux:**
+```bash
+./install.sh
+# or:
+python3 install.py
+```
+
+If you already know your TV's IP address, pass it directly:
+```bash
+python install.py --ip 192.168.1.50
+```
+
+### Step 4 — Approve Debugging on Your TV Screen
+When the script connects, watch your TV for the **"Allow USB debugging?"** popup:
+1. Check **"Always allow from this computer"**.
+2. Press **OK**.
+
+The script will automatically install TV Home, grant all required permissions, activate the Home role, enable remote remapping & media monitoring, apply the 3 safe disables, and launch your clean new Home screen!
+
+---
+
+## Installer Options
+
+| Flag | Description |
+|---|---|
+| `--ip 192.168.x.y` | Connect directly to a specific TV IP (skips Wi-Fi scan). |
+| `--port 5555` | Custom ADB TCP port (default: `5555`). |
+| `--skip-debloat` | Install and configure the launcher without disabling any system packages. |
+| `--sideload-dir ./my-apks` | Also batch-install any `.apk` files from a local folder alongside TV Home. |
+| `--reboot-verify` | Cold-reboot the TV after setup and verify clean boot back into TV Home. |
+| `--build` | Compile a fresh APK from `launcher/` source before installing (requires Android SDK + JDK 11+). |
+| `--apk path/to/file.apk` | Install a specific APK file instead of `releases/tvhome-*.apk`. |
+| `--dry-run` | Probe the TV and preview planned steps without making any changes. |
+| `-y`, `--yes` | Skip confirmation prompts. |
+
+---
+
+## Remote Control Shortcuts
+
+| Remote Button | Behavior |
+|---|---|
+| **Home (Short press)** | Returns cleanly to TV Home (or wakes Ambient Mode without losing your place). |
+| **Home (Hold ~0.5s)** | Opens **Quick Settings + Material You Media Player** over any app. |
+| **Settings (Gear button)** | Toggles **Quick Settings + Material You Media Player** over any app. |
+| **Profile button** | Customizable in **Home Settings → Remote Buttons** (default: Accounts & Profiles). |
+| **Live TV / Guide button** | Customizable in **Home Settings → Remote Buttons** (default: YouTube Music). |
+| **OK (Hold on any Home tile)** | Opens app options (Move, Add/Remove from Favorites, App Info, Uninstall). |
+| **Back / D-Pad Left** | Steps smoothly back from inline Wi-Fi/Bluetooth details → sub-panel → Quick Settings → underlying app. |
+
+---
+
+## Bootloop Safety & What This Script Changes
+
+Android 14 Google TV sticks (including the onn. Full HD `XNA`) have strict boot-time service dependencies. Many generic "debloat lists" cause an unrecoverable **RescueParty bootloop (`Can't load Android system`)** by disabling `/apex/` Mainline packages or persistent UID-1000 packages.
+
+This installer is engineered to be **100% bootloop-safe**:
+- **Never disables `/apex/` Mainline packages** (`adservices.api`, `sdksandbox`, `ondevicepersonalization`, `federatedcompute`, `hotspot2.osulogin`) — enforced by an explicit runtime path check.
+- **Never disables `com.google.android.apps.tv.launcherx` or `com.google.android.tungsten.setupwraith`** — instead, `KeyInterceptorService` redirects stock home windows cleanly while keeping Google TV Quick Settings, Cast, OTA updates, and recovery intact.
+- **Never disables persistent system packages** (`com.onn.updatenotification`, `com.gretzky.hwinfo`, `com.gretzky.GlobalKey`, `com.google.android.gms`, Play Store, Bluetooth services, or Ambient Mode).
+- **Never runs `am force-stop com.mihir.tvhome`** after enabling Accessibility (which would clear `enabled_accessibility_services` on Android 14).
+- **Only 3 non-critical packages are disabled** (reversibly for user 0, never uninstalled; skippable with `--skip-debloat`):
+  - `com.google.android.feedback`
+  - `com.android.tv.feedbackconsent`
+  - `com.android.printspooler`
+
+---
+
+## Undo Everything (Restore Stock Google TV)
+
+Every change is 100% reversible in one command:
+
+```bash
+# Restore stock Google TV launcher & re-enable all packages (keeps TV Home installed)
+python restore.py
+
+# Restore stock Google TV launcher AND completely uninstall TV Home
+python restore.py --uninstall
+
+# Specify IP explicitly if needed
+python restore.py --ip 192.168.1.50 --uninstall
+```
+
+---
+
+## Customizing & Building from Source
+
+Want to swap wallpapers, change the default Favorites dock, or tweak the UI?
+
+1. **Change wallpapers:** Replace any `1920×1080` JPEG in `launcher/assets/wallpapers/` (`01.jpg`–`12.jpg`).
+2. **Edit source or default dock:** Modify `launcher/res/values/config.xml` or Java files under `launcher/src/com/mihir/tvhome/`.
+3. **Build without Gradle** (requires JDK 11+ and Android SDK with `build-tools` >= 34 and `platforms;android-34`):
+   ```bash
+   python launcher/build.py
+   ```
+   Or build and deploy to your TV in one step:
+   ```bash
+   python install.py --build --ip 192.168.1.50
+   ```
+
+---
+
+## Repository Structure
+
+```text
+onn-tvstick-cleanlauncher/
+├── install.py                        # One-command cross-platform Wi-Fi ADB installer
+├── install.bat / install.sh          # Convenience launchers for Windows / macOS & Linux
+├── restore.py                        # One-command revert back to stock Google TV
+├── releases/
+│   └── tvhome-v2.3.2.apk             # Pre-built signed APK (no SDK required to install)
+├── examples/
+│   └── onn-google-tv-xna/debloat.txt # Verified Android 14 bootloop-safe disable list
+├── tools/
+│   ├── tv.py                         # Pure-Python Wi-Fi ADB CLI helper
+│   └── requirements.txt              # adb-shell, rsa, cryptography
+├── docs/images/                      # Showcase screenshots
+└── launcher/
+    ├── AndroidManifest.xml
+    ├── build.py                      # Cross-platform Gradle-free APK builder
+    ├── WALLPAPER-CREDITS.md          # Wikimedia Commons wallpaper licenses
+    ├── assets/wallpapers/            # 12 bundled 1080p nature wallpapers
+    ├── res/                          # Vector drawables, styles, config.xml
+    └── src/com/mihir/tvhome/         # Complete Java source code
+```
+
+---
+
+## Troubleshooting
+
+- **"Could not connect to `<IP>:5555`"**
+  - Confirm **Settings → System → Developer options → USB debugging** is **ON** and both devices are on the same Wi-Fi (not Guest Wi-Fi with AP isolation).
+  - If your TV rebooted or changed IP, run `python install.py` without `--ip` to re-scan.
+- **Nearby Wi-Fi networks don't appear in the Wi-Fi floating panel**
+  - Android 14 hides Wi-Fi scan results from third-party launchers while Location is off. Open **Settings → Privacy → Location → Use Wi-Fi to estimate location** once, or use the **"Enable Location for Wi-Fi Scan"** button inside the Wi-Fi panel.
+- **Home button or Settings button stopped opening Clean Launcher after an Android system update**
+  - Re-run `python install.py --ip <TV_IP>` — it safely re-applies the HOME role, `ACCESS_RESTRICTED_SETTINGS`, Accessibility Service, and Notification Listener in ~10 seconds without wiping your Favorites layout or remote button settings.
+- **Optional recommended onn. TV tweaks (for 1.5 GB RAM smoothness)**
+  - In **Google Play Store → Settings → Auto-update apps**, choose **Don't auto-update apps** so background updates don't cause stutter while streaming.
+
+---
+
+## Credits & License
+
+- Built on top of the original lightweight [tv-home](https://github.com/mihirgupta/tv-home) launcher by **Mihir Gupta** (MIT License — see [LICENSE](LICENSE)).
+- Curated nature wallpapers are from **Wikimedia Commons Featured Pictures** under their respective Creative Commons licenses — see [launcher/WALLPAPER-CREDITS.md](launcher/WALLPAPER-CREDITS.md).
+- Extended and refined specifically for the **onn. Google TV Stick (Android 14)** with a full Quick Settings Control Center, Material You Media Player, Embedded TV Notifications, Inline Wi-Fi & Bluetooth panels, Hardware Device Icons, Remote Button Remapping, Auto Screensaver, and Android 14 bootloop-safe automation.

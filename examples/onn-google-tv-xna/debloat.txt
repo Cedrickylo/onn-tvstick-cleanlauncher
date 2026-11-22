@@ -1,0 +1,18 @@
+# onn. Full HD Streaming Device (XNA), Android 14, build URO4.260304.092.16202347
+# Apply: tools/venv/Scripts/python tools/disable.py examples/onn-google-tv-xna/debloat.txt
+# Undo:  tools/venv/Scripts/python tools/restore.py examples/onn-google-tv-xna/debloat.txt
+# Everything is DISABLED for user 0, never uninstalled.
+#
+# CRITICAL ANDROID 14 BOOT SAFETY:
+# 1. NEVER disable /apex/ Mainline packages (adservices.api, ondevicepersonalization.services,
+#    federatedcompute.services, sdksandbox, hotspot2.osulogin) on Android 14! SystemServer
+#    services (SdkSandboxManagerService, OnDevicePersonalizationSystemService) crash during boot
+#    and trigger RescueParty ("Can't load Android system") if those /apex/ APKs are disabled.
+# 2. NEVER disable com.google.android.apps.tv.launcherx, com.google.android.tungsten.setupwraith,
+#    com.onn.updatenotification (PERSISTENT uid=1000), or com.gretzky.hwinfo (uid=1000).
+#    Home redirection is safely handled by com.mihir.tvhome/.KeyInterceptorService instead.
+
+# Safe non-APEX, non-boot telemetry & print daemon
+com.google.android.feedback
+com.android.tv.feedbackconsent
+com.android.printspooler

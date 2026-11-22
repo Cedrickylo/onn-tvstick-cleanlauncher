@@ -1,0 +1,6 @@
+# Ensure shell scripts always stay LF even on Windows checkouts
+*.sh text eol=lf
+*.bat text eol=crlf
+*.apk binary
+*.jpg binary
+*.png binary

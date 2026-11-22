@@ -1,0 +1,28 @@
+# Private ADB keys, local TV IP cache, Python virtual environments
+tools/adbkey/
+tools/venv/
+tools/.tv_host
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local debug signing keystore & build outputs
+launcher/debug.keystore
+launcher/build/
+
+# Personal sideload bundles / backups (never push third-party APKs)
+onn_stick_profile/
+my-apks/
+backup/
+shots/
+*.apk
+!releases/tvhome-*.apk
+*.dex
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
