@@ -204,7 +204,7 @@ onn-tvstick-cleanlauncher/
 ├── install.bat / install.sh          # Convenience launchers for Windows / macOS & Linux
 ├── restore.py                        # One-command revert back to stock Google TV
 ├── releases/
-│   └── tvhome-v2.4.apk               # Pre-built signed APK (no SDK required to install)
+│   └── tvhome-v2.4.1.apk             # Pre-built signed APK (no SDK required to install)
 ├── examples/
 │   └── onn-google-tv-xna/debloat.txt # Verified Android 14 bootloop-safe disable list
 ├── tools/

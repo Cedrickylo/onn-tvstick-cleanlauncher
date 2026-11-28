@@ -175,6 +175,7 @@ public class MainActivity extends Activity {
     private boolean launchingScreensaver = false;
     private boolean suppressFocusScroll = false;
     private boolean backPressedInside = false;
+    private boolean centerPressedInside = false;
     private long lastResumedAtMs = 0L;
     private boolean firstShow = true;
     private int packageSeq;
@@ -247,6 +248,7 @@ public class MainActivity extends Activity {
         sInForeground = true;
         launchingScreensaver = false;
         backPressedInside = false;
+        centerPressedInside = false;
         lastResumedAtMs = SystemClock.uptimeMillis();
         IntentFilter tf = new IntentFilter(Intent.ACTION_TIME_TICK);
         tf.addAction(Intent.ACTION_TIME_CHANGED);
@@ -375,6 +377,7 @@ public class MainActivity extends Activity {
         captureCurrentFocusState();
         sInForeground = false;
         backPressedInside = false;
+        centerPressedInside = false;
         super.onPause();
         handler.removeCallbacks(rotateWallpaper);
         handler.removeCallbacks(autoScreensaverRunnable);
@@ -2669,6 +2672,19 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 backPressedInside = false;
+            }
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0) {
+                    centerPressedInside = true;
+                }
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                if (!centerPressedInside) {
+                    // Ignore orphaned ACTION_UP from dismissing screensaver or overlay so Home apps aren't clicked unintentionally
+                    return true;
+                }
+                centerPressedInside = false;
             }
         }
         if (code == KeyEvent.KEYCODE_BUTTON_3

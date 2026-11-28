@@ -24,7 +24,6 @@ public class KeyInterceptorService extends AccessibilityService {
     private long lastHomeRedirectMs = 0L;
     private boolean homeLongPressTriggered = false;
     private boolean homePressedDuringDream = false;
-    private int dreamDismissConsumedKey = KeyEvent.KEYCODE_UNKNOWN;
 
     private volatile boolean isDreamActive = false;
     private boolean isDreamReceiverRegistered = false;
@@ -150,7 +149,7 @@ public class KeyInterceptorService extends AccessibilityService {
                     return true;
                 }
                 CharSequence cls = root.getClassName();
-                if (cls != null && cls.toString().contains("Dream")) {
+                if (cls != null && (cls.toString().contains("Dream") || cls.toString().contains("Backdrop"))) {
                     return true;
                 }
             }
@@ -159,10 +158,23 @@ public class KeyInterceptorService extends AccessibilityService {
     }
 
     private boolean isDreamCurrentlyShowing() {
-        if (isDreamTopWindow()) {
-            isDreamActive = true;
-            return true;
-        }
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null && root.getPackageName() != null) {
+                String pkg = root.getPackageName().toString();
+                CharSequence cls = root.getClassName();
+                boolean dream = isDreamPackage(pkg)
+                        || (cls != null && (cls.toString().contains("Dream") || cls.toString().contains("Backdrop")));
+                if (dream) {
+                    isDreamActive = true;
+                    return true;
+                }
+                if (!"com.android.systemui".equals(pkg)) {
+                    isDreamActive = false;
+                    return false;
+                }
+            }
+        } catch (Exception ignored) {}
         return isDreamActive;
     }
 
@@ -186,6 +198,9 @@ public class KeyInterceptorService extends AccessibilityService {
         if (isDreamPackage(pkg) || cls.contains("DreamActivity") || cls.contains("Backdrop")) {
             isDreamActive = true;
             return;
+        }
+        if (!"com.android.systemui".equals(pkg)) {
+            isDreamActive = false;
         }
 
         boolean isStockLauncherHome = "com.google.android.apps.tv.launcherx".equals(pkg)
@@ -213,22 +228,30 @@ public class KeyInterceptorService extends AccessibilityService {
     @Override
     public void onInterrupt() {}
 
-    private boolean isVolumeOrPowerKey(int code) {
-        return code == KeyEvent.KEYCODE_VOLUME_UP
-                || code == KeyEvent.KEYCODE_VOLUME_DOWN
-                || code == KeyEvent.KEYCODE_VOLUME_MUTE
-                || code == KeyEvent.KEYCODE_POWER
-                || code == KeyEvent.KEYCODE_SLEEP
-                || code == KeyEvent.KEYCODE_WAKEUP;
-    }
-
-    private boolean isNavOrConfirmKey(int code) {
+    private boolean isDreamPassThroughKey(int code) {
         return code == KeyEvent.KEYCODE_DPAD_UP
                 || code == KeyEvent.KEYCODE_DPAD_DOWN
                 || code == KeyEvent.KEYCODE_DPAD_LEFT
                 || code == KeyEvent.KEYCODE_DPAD_RIGHT
                 || code == KeyEvent.KEYCODE_DPAD_CENTER
-                || code == KeyEvent.KEYCODE_ENTER;
+                || code == KeyEvent.KEYCODE_ENTER
+                || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || code == KeyEvent.KEYCODE_BACK
+                || code == KeyEvent.KEYCODE_ESCAPE
+                || code == KeyEvent.KEYCODE_VOLUME_UP
+                || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                || code == KeyEvent.KEYCODE_VOLUME_MUTE
+                || code == KeyEvent.KEYCODE_POWER
+                || code == KeyEvent.KEYCODE_SLEEP
+                || code == KeyEvent.KEYCODE_WAKEUP
+                || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || code == KeyEvent.KEYCODE_MEDIA_PLAY
+                || code == KeyEvent.KEYCODE_MEDIA_PAUSE
+                || code == KeyEvent.KEYCODE_MEDIA_NEXT
+                || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                || code == KeyEvent.KEYCODE_MEDIA_STOP
+                || code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                || code == KeyEvent.KEYCODE_MEDIA_REWIND;
     }
 
     @Override
@@ -291,34 +314,22 @@ public class KeyInterceptorService extends AccessibilityService {
             return true;
         }
 
-        // 3. Matching repeats / ACTION_UP for a navigation/OK key we consumed to wake the screensaver
-        if (dreamDismissConsumedKey != KeyEvent.KEYCODE_UNKNOWN && code == dreamDismissConsumedKey) {
-            if (action == KeyEvent.ACTION_UP) {
-                dreamDismissConsumedKey = KeyEvent.KEYCODE_UNKNOWN;
-            }
-            return true;
-        }
-
-        // 4. While screensaver is active, close it on ANY other non-volume/non-power remote button
-        //    (including dedicated OEM app buttons like Netflix, Disney+, Paramount+, Free TV, and D-pad/OK)
-        if (!isVolumeOrPowerKey(code) && code != KeyEvent.KEYCODE_BACK && code != KeyEvent.KEYCODE_ESCAPE) {
-            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && isDreamCurrentlyShowing()) {
-                if (isNavOrConfirmKey(code)) {
-                    // Navigation/OK wakes & closes the screensaver cleanly without triggering Ambient menus or clicking Home apps
-                    dreamDismissConsumedKey = code;
+        // 3. While screensaver is active, pass through D-pad/OK/Back/Volume/Power/Media keys natively
+        //    so Ambient Mode controls (such as DPAD_DOWN for Screensaver Settings) work as expected,
+        //    while closing the screensaver when dedicated OEM app shortcut buttons are pressed.
+        if (!isDreamPassThroughKey(code)
+                && action == KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0
+                && isDreamCurrentlyShowing()) {
+            // Dedicated OEM app buttons (Netflix, Disney+, Paramount+, Free TV, etc.):
+            // Close screensaver AND pass the key through so the app launches on top in the foreground!
+            dismissDreamNow();
+            handler.postDelayed(() -> {
+                if (isDreamTopWindow()) {
                     dismissDreamNow();
-                    return true;
                 }
-                // Dedicated OEM app buttons (Netflix, Disney+, Paramount+, Free TV, etc.):
-                // Close screensaver AND pass the key through so the app launches on top in the foreground!
-                dismissDreamNow();
-                handler.postDelayed(() -> {
-                    if (isDreamTopWindow()) {
-                        dismissDreamNow();
-                    }
-                }, 280L);
-                return super.onKeyEvent(event);
-            }
+            }, 280L);
+            return super.onKeyEvent(event);
         }
 
         return super.onKeyEvent(event);
