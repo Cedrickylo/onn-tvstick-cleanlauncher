@@ -91,6 +91,7 @@ public class NotificationsCardView extends LinearLayout {
     private int clearUpTargetId = View.NO_ID;
     private int leftTargetId = View.NO_ID;
     private boolean listenerAttached = false;
+    private boolean embeddedInScrollablePanel = false;
     private int lastReportedCount = -1;
 
     private final MediaMonitorService.NotificationsListener notifListener = this::refreshNotifications;
@@ -328,7 +329,20 @@ public class NotificationsCardView extends LinearLayout {
         applyInternalFocusGraph();
     }
 
+    public void setEmbeddedInScrollablePanel(boolean embedded) {
+        if (this.embeddedInScrollablePanel != embedded) {
+            this.embeddedInScrollablePanel = embedded;
+            if (listScrollView != null) {
+                listScrollView.setMaxHeightPx(computeMaxScrollHeightPx());
+                listScrollView.requestLayout();
+            }
+        }
+    }
+
     private int computeMaxScrollHeightPx() {
+        if (embeddedInScrollablePanel) {
+            return -1;
+        }
         float fs = Math.max(0.85f, Math.min(1.35f, ctx.getResources().getConfiguration().fontScale));
         // Sleek v1.9 proportions leave extra height (~204dp at 1.0x, ~176dp at 1.3x) for embedded notifications
         float maxDp = 204f - Math.max(0f, fs - 1f) * 90f;
@@ -857,8 +871,26 @@ public class NotificationsCardView extends LinearLayout {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (maxHeightPx <= 0) {
+                // Inside unified scrollable Quick Settings: expand naturally so outer TvScrollView scrolls everything seamlessly
+                int expandedSpec = MeasureSpec.makeMeasureSpec(1 << 28, MeasureSpec.AT_MOST);
+                super.onMeasure(widthMeasureSpec, expandedSpec);
+                return;
+            }
             int cappedHeightSpec = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST);
             super.onMeasure(widthMeasureSpec, cappedHeightSpec);
+        }
+
+        @Override
+        public void requestChildFocus(View child, View focused) {
+            if (maxHeightPx <= 0) {
+                // Propagate focus coordinates directly to outer Quick Settings TvScrollView
+                if (getParent() != null) {
+                    getParent().requestChildFocus(this, focused);
+                }
+                return;
+            }
+            super.requestChildFocus(child, focused);
         }
     }
 }

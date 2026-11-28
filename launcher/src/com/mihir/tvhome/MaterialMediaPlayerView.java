@@ -135,7 +135,11 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private int rightTopTargetId = View.NO_ID;
     private int rightMidTargetId = View.NO_ID;
     private int rightBottomTargetId = View.NO_ID;
+    private int upLeftTargetId = View.NO_ID;
+    private int upRightTargetId = View.NO_ID;
     private int downTargetId = View.NO_ID;
+    private boolean embeddedInsideQuickSettings = false;
+    private float cardCornerDp = 22f;
 
     // Artwork & progress tracking
     private String lastArtKey = null;
@@ -189,7 +193,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(22));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(cardCornerDp));
             }
         });
 
@@ -530,7 +534,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         // 4. Subtle Glass Border Overlay
         borderOverlayView = new View(ctx);
         cardBorderDrawable = new GradientDrawable();
-        cardBorderDrawable.setCornerRadius(dp(22));
+        cardBorderDrawable.setCornerRadius(dp(cardCornerDp));
         cardBorderDrawable.setColor(Color.TRANSPARENT);
         cardBorderDrawable.setStroke(dp(1), 0x33FFFFFF);
         borderOverlayView.setBackground(cardBorderDrawable);
@@ -698,9 +702,42 @@ public class MaterialMediaPlayerView extends FrameLayout {
         applyInternalFocusGraph();
     }
 
+    public void wireUpFocusTargets(int upLeftId, int upRightId) {
+        this.upLeftTargetId = upLeftId;
+        this.upRightTargetId = upRightId != View.NO_ID ? upRightId : upLeftId;
+        applyInternalFocusGraph();
+    }
+
     public void wireDownFocusTarget(int downTargetId) {
         this.downTargetId = downTargetId;
         applyInternalFocusGraph();
+    }
+
+    public void setEmbeddedInsideQuickSettings(boolean embedded) {
+        if (this.embeddedInsideQuickSettings != embedded) {
+            this.embeddedInsideQuickSettings = embedded;
+            this.cardCornerDp = embedded ? 16f : 22f;
+            setElevation(embedded ? 0f : dp(16));
+            if (cardBorderDrawable != null) {
+                cardBorderDrawable.setCornerRadius(dp(cardCornerDp));
+            }
+            applyMaterialYouTheme();
+            invalidateOutline();
+        }
+    }
+
+    public int getRecommendedWidthPx() {
+        return sdpW(340);
+    }
+
+    public int getRecommendedHeightPx() {
+        boolean isActive = activeController != null && activeContainer.getVisibility() == View.VISIBLE;
+        float fs = getSystemFontScale();
+        if (isActive) {
+            return dp((embeddedInsideQuickSettings ? 144f : 152f) * (1f + (fs - 1f) * 0.28f));
+        }
+        // Subtle extra vertical cushion on idle card when fontScale > 1.0 so "Open {app}" never clips
+        return dp((embeddedInsideQuickSettings ? 124f : 134f) * (1f + (fs - 1f) * 0.52f));
     }
 
     /**
@@ -741,20 +778,6 @@ public class MaterialMediaPlayerView extends FrameLayout {
         tv.setSelected(active);
     }
 
-    public int getRecommendedWidthPx() {
-        return sdpW(340);
-    }
-
-    public int getRecommendedHeightPx() {
-        boolean isActive = activeController != null && activeContainer.getVisibility() == View.VISIBLE;
-        float fs = getSystemFontScale();
-        if (isActive) {
-            return dp(152f * (1f + (fs - 1f) * 0.28f));
-        }
-        // Subtle extra vertical cushion on idle card when fontScale > 1.0 so "Open {app}" never clips
-        return dp(134f * (1f + (fs - 1f) * 0.52f));
-    }
-
     private float getSystemFontScale() {
         float fs = ctx.getResources().getConfiguration().fontScale;
         return Math.max(0.85f, Math.min(1.35f, fs));
@@ -768,6 +791,14 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private int sdpH(float baseDp) {
         float fs = getSystemFontScale();
         return dp(baseDp * (1f + (fs - 1f) * 0.28f));
+    }
+
+    public View getTopLeftFocusTarget() {
+        return appChip;
+    }
+
+    public View getTopRightFocusTarget() {
+        return outputChip != null ? outputChip : appChip;
     }
 
     /** Primary landing view when user presses DPAD_LEFT from Quick Settings tiles. */
@@ -791,20 +822,22 @@ public class MaterialMediaPlayerView extends FrameLayout {
         boolean hasSwitcher = sessionSwitchChip.getVisibility() == View.VISIBLE;
 
         // Top row chips
+        int resolvedUpLeft = upLeftTargetId != View.NO_ID ? upLeftTargetId : appChip.getId();
+        int resolvedUpRight = upRightTargetId != View.NO_ID ? upRightTargetId : outputChip.getId();
         appChip.setNextFocusLeftId(appChip.getId());
-        appChip.setNextFocusUpId(appChip.getId());
+        appChip.setNextFocusUpId(resolvedUpLeft);
         appChip.setNextFocusRightId(hasSwitcher ? sessionSwitchChip.getId() : outputChip.getId());
         appChip.setNextFocusDownId(isActive ? playPauseFab.getId() : idleOpenBtn.getId());
 
         if (hasSwitcher) {
             sessionSwitchChip.setNextFocusLeftId(appChip.getId());
             sessionSwitchChip.setNextFocusRightId(outputChip.getId());
-            sessionSwitchChip.setNextFocusUpId(sessionSwitchChip.getId());
+            sessionSwitchChip.setNextFocusUpId(resolvedUpLeft);
             sessionSwitchChip.setNextFocusDownId(isActive ? playPauseFab.getId() : idleOpenBtn.getId());
         }
 
         outputChip.setNextFocusLeftId(hasSwitcher ? sessionSwitchChip.getId() : appChip.getId());
-        outputChip.setNextFocusUpId(outputChip.getId());
+        outputChip.setNextFocusUpId(resolvedUpRight);
         outputChip.setNextFocusRightId(rightTopTargetId != View.NO_ID ? rightTopTargetId : outputChip.getId());
         outputChip.setNextFocusDownId(isActive ? playPauseFab.getId() : idleOpenBtn.getId());
 
@@ -1312,7 +1345,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
                 GradientDrawable.Orientation.BL_TR,
                 new int[]{darkStop, midStop, lightStop}
         );
-        scrim.setCornerRadius(dp(22));
+        scrim.setCornerRadius(dp(cardCornerDp));
         scrimOverlayView.setBackground(scrim);
 
         // Update dynamic accent across Material You widgets

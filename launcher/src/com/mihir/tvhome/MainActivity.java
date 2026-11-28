@@ -11,6 +11,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.InstallSourceInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
@@ -23,6 +25,10 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -51,6 +57,9 @@ import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -112,6 +121,11 @@ public class MainActivity extends Activity {
     static final long WALLPAPER_INTERVAL_MS = 10 * 60 * 1000;
     static final String PREF_AUTO_SCREENSAVER_MIN = "auto_screensaver_min";
     static final int DEFAULT_AUTO_SCREENSAVER_MIN = 2;
+    static final String PREF_QS_SHOW_NOTIFICATIONS = "qs_show_notifications";
+    static final String PREF_QS_SHOW_MUSIC_PLAYER = "qs_show_music_player";
+    static final String PREF_QS_MUSIC_POSITION = "qs_music_position";
+    static final String QS_MUSIC_POS_LEFT = "left";
+    static final String QS_MUSIC_POS_INSIDE = "inside";
     private final Runnable autoScreensaverRunnable = this::triggerIdleScreensaver;
 
     private void triggerIdleScreensaver() {
@@ -122,6 +136,34 @@ public class MainActivity extends Activity {
         }
     }
     private TextView greeting, clock, ampm, date, title, appsLabel;
+    private LinearLayout homeNowPlayingRow;
+    private ImageView homeNowPlayingArt, homeNowPlayingAppIcon;
+    private TextView homeNowPlayingTitle, homeNowPlayingArtist, homeNowPlayingApp;
+    private MediaSessionManager homeMediaSessionManager;
+    private final List<MediaController> homeTrackedControllers = new ArrayList<>();
+    private boolean homeMediaListening = false;
+    private String homeLastMediaKey = null;
+    private String homeLastArtUrl = null;
+    private final MediaSessionManager.OnActiveSessionsChangedListener homeSessionsListener =
+            this::updateHomeNowPlaying;
+    private final MediaController.Callback homeControllerCallback = new MediaController.Callback() {
+        @Override
+        public void onPlaybackStateChanged(PlaybackState state) {
+            handler.post(() -> refreshHomeNowPlaying());
+        }
+
+        @Override
+        public void onMetadataChanged(MediaMetadata metadata) {
+            handler.post(() -> refreshHomeNowPlaying());
+        }
+
+        @Override
+        public void onSessionDestroyed() {
+            handler.post(() -> refreshHomeNowPlaying());
+        }
+    };
+    private final MediaMonitorService.NotificationsListener homeNotifMediaListener =
+            () -> handler.post(this::refreshHomeNowPlaying);
     private View wifiPill, ambientPill, settingsPill;
     private int glowColor = 0xFF3A3A3A;
     private ValueAnimator glowAnim;
@@ -213,6 +255,7 @@ public class MainActivity extends Activity {
         registerReceiver(tick, tf);
         updateClock();
         updateWifi();
+        startHomeMediaListening();
 
         // Catch installs/removals that happened while another app was in front.
         if (getPackageManager().getChangedPackages(packageSeq) != null) {
@@ -335,6 +378,7 @@ public class MainActivity extends Activity {
         super.onPause();
         handler.removeCallbacks(rotateWallpaper);
         handler.removeCallbacks(autoScreensaverRunnable);
+        stopHomeMediaListening();
         unregisterReceiver(tick);
         closeActiveMenu();
     }
@@ -345,6 +389,7 @@ public class MainActivity extends Activity {
             sInstance = null;
         }
         handler.removeCallbacksAndMessages(null);
+        stopHomeMediaListening();
         unregisterReceiver(packages);
         super.onDestroy();
     }
@@ -545,6 +590,75 @@ public class MainActivity extends Activity {
         date.setLetterSpacing(0.20f);
         left.addView(date);
         for (TextView t : new TextView[]{greeting, clock, ampm, date}) t.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
+
+        // Transparent Now Playing widget tucked cleanly below Date & Time
+        homeNowPlayingRow = new LinearLayout(this);
+        homeNowPlayingRow.setOrientation(LinearLayout.HORIZONTAL);
+        homeNowPlayingRow.setGravity(Gravity.CENTER_VERTICAL);
+        homeNowPlayingRow.setBackgroundColor(Color.TRANSPARENT);
+        homeNowPlayingRow.setFocusable(false);
+        homeNowPlayingRow.setClickable(false);
+        homeNowPlayingRow.setVisibility(View.GONE);
+
+        homeNowPlayingArt = new ImageView(this);
+        homeNowPlayingArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        homeNowPlayingArt.setBackgroundColor(0x33000000);
+        homeNowPlayingArt.setClipToOutline(true);
+        homeNowPlayingArt.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8));
+            }
+        });
+        homeNowPlayingRow.addView(homeNowPlayingArt, new LinearLayout.LayoutParams(dp(46), dp(46)));
+
+        LinearLayout npMetaCol = new LinearLayout(this);
+        npMetaCol.setOrientation(LinearLayout.VERTICAL);
+        npMetaCol.setBackgroundColor(Color.TRANSPARENT);
+
+        homeNowPlayingTitle = text(14, "sans-serif-bold", Color.WHITE);
+        homeNowPlayingTitle.setIncludeFontPadding(false);
+        homeNowPlayingTitle.setSingleLine(true);
+        homeNowPlayingTitle.setEllipsize(TextUtils.TruncateAt.END);
+        homeNowPlayingTitle.setShadowLayer(dp(10), 0, dp(1), 0xCC000000);
+        npMetaCol.addView(homeNowPlayingTitle);
+
+        homeNowPlayingArtist = text(12, "sans-serif-medium", 0xDEFFFFFF);
+        homeNowPlayingArtist.setIncludeFontPadding(false);
+        homeNowPlayingArtist.setSingleLine(true);
+        homeNowPlayingArtist.setEllipsize(TextUtils.TruncateAt.END);
+        homeNowPlayingArtist.setShadowLayer(dp(10), 0, dp(1), 0xCC000000);
+        npMetaCol.addView(homeNowPlayingArtist, llp(-2, -2, 0, dp(1), 0, 0));
+
+        LinearLayout npAppRow = new LinearLayout(this);
+        npAppRow.setOrientation(LinearLayout.HORIZONTAL);
+        npAppRow.setGravity(Gravity.CENTER_VERTICAL);
+        npAppRow.setBackgroundColor(Color.TRANSPARENT);
+
+        homeNowPlayingAppIcon = new ImageView(this);
+        homeNowPlayingAppIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        homeNowPlayingAppIcon.setClipToOutline(true);
+        homeNowPlayingAppIcon.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(3));
+            }
+        });
+        LinearLayout.LayoutParams npAppIcLp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        npAppIcLp.setMargins(0, 0, dp(5), 0);
+        npAppRow.addView(homeNowPlayingAppIcon, npAppIcLp);
+
+        homeNowPlayingApp = text(10.5f, "sans-serif-medium", 0xC4FFFFFF);
+        homeNowPlayingApp.setIncludeFontPadding(false);
+        homeNowPlayingApp.setSingleLine(true);
+        homeNowPlayingApp.setEllipsize(TextUtils.TruncateAt.END);
+        homeNowPlayingApp.setShadowLayer(dp(10), 0, dp(1), 0xCC000000);
+        npAppRow.addView(homeNowPlayingApp);
+
+        npMetaCol.addView(npAppRow, llp(-2, -2, 0, dp(3), 0, 0));
+        homeNowPlayingRow.addView(npMetaCol, llp(-1, -2, dp(11), 0, 0, 0));
+        left.addView(homeNowPlayingRow, llp(-1, -2, 0, dp(10), 0, 0));
+
         header.addView(left, new FrameLayout.LayoutParams(dp(540), -2, Gravity.START | Gravity.TOP));
 
         LinearLayout right = new LinearLayout(this);
@@ -1252,12 +1366,19 @@ public class MainActivity extends Activity {
         final boolean isSwapTarget = isEditMode && inDock && pendingInsertApp != null;
         final boolean useInvertedHighlight = app.isLightEdge && !isGrabbed && !isSwapTarget;
 
-        // Focus scale wrapper (clean single highlight ring — no double white outer halo on dark-ring cards)
+        // Focus scale wrapper (adaptive single ring; light-edge cards get black inner ring + crisp outer white border)
         FrameLayout focusWrap = new FrameLayout(this);
         focusWrap.setClipChildren(false);
         focusWrap.setClipToPadding(false);
         focusWrap.setPadding(dp(2), dp(2), dp(2), dp(2));
         focusWrap.setBackgroundColor(Color.TRANSPARENT);
+
+        GradientDrawable outerWhiteRing = null;
+        if (useInvertedHighlight) {
+            outerWhiteRing = new GradientDrawable();
+            outerWhiteRing.setCornerRadius(dp(12));
+            outerWhiteRing.setColor(0xF5FFFFFF);
+        }
 
         FrameLayout card = new AspectFrame(this);
         card.setId(View.generateViewId());
@@ -1403,6 +1524,7 @@ public class MainActivity extends Activity {
             });
         }
 
+        final GradientDrawable finalOuterWhiteRing = outerWhiteRing;
         card.setOnFocusChangeListener((v, has) -> {
             float s = has ? (inDock ? 1.12f : 1.1f) : 1f;
             focusWrap.animate().cancel();
@@ -1415,12 +1537,16 @@ public class MainActivity extends Activity {
                     .setDuration(has ? 190 : 150).start();
             if (has || isGrabbed) {
                 if (useInvertedHighlight) {
-                    // Snap dark border cleanly to full opacity immediately so black never passes through a gray "first flash"
+                    // Snap outer white edge + inner dark border cleanly together at 0ms (no double flash)
+                    focusWrap.setBackground(finalOuterWhiteRing);
                     shine.setAlpha(1f);
                 } else {
                     shine.animate().alpha(1f).setInterpolator(new DecelerateInterpolator()).setDuration(90).start();
                 }
             } else {
+                if (useInvertedHighlight) {
+                    focusWrap.setBackground(null);
+                }
                 shine.setAlpha(0f);
             }
             label.animate().alpha(has ? 1f : 0f).translationY(has ? dp(4) : 0)
@@ -1560,14 +1686,25 @@ public class MainActivity extends Activity {
             dlg.dismiss();
             launchAppItem(app);
         });
-        TextView storeBtn = contextMenuPill("View in Play Store", () -> {
+        boolean fromPlayStore = isInstalledFromPlayStore(app.pkg);
+        TextView thirdBtn = fromPlayStore
+                ? contextMenuPill("View in Play Store", () -> {
+                    dlg.dismiss();
+                    openInPlayStore(app.pkg);
+                })
+                : contextMenuPill("More Info", () -> {
+                    dlg.dismiss();
+                    openAppDetailsSettings(app.pkg);
+                });
+        TextView uninstallBtn = contextMenuPill("Uninstall", () -> {
             dlg.dismiss();
-            openInPlayStore(app.pkg);
+            uninstallAppPackage(app.pkg, app.label);
         });
 
-        rightCol.addView(primaryBtn, llp(dp(290), dp(48), 0, 0, 0, dp(12)));
-        rightCol.addView(openBtn, llp(dp(290), dp(48), 0, 0, 0, dp(12)));
-        rightCol.addView(storeBtn, llp(dp(290), dp(48), 0, 0, 0, 0));
+        rightCol.addView(primaryBtn, llp(dp(290), dp(46), 0, 0, 0, dp(10)));
+        rightCol.addView(openBtn, llp(dp(290), dp(46), 0, 0, 0, dp(10)));
+        rightCol.addView(thirdBtn, llp(dp(290), dp(46), 0, 0, 0, dp(10)));
+        rightCol.addView(uninstallBtn, llp(dp(290), dp(46), 0, 0, 0, 0));
 
         // Explicit D-Pad chaining without wrapping
         primaryBtn.setNextFocusUpId(primaryBtn.getId());
@@ -1576,14 +1713,19 @@ public class MainActivity extends Activity {
         primaryBtn.setNextFocusRightId(primaryBtn.getId());
 
         openBtn.setNextFocusUpId(primaryBtn.getId());
-        openBtn.setNextFocusDownId(storeBtn.getId());
+        openBtn.setNextFocusDownId(thirdBtn.getId());
         openBtn.setNextFocusLeftId(openBtn.getId());
         openBtn.setNextFocusRightId(openBtn.getId());
 
-        storeBtn.setNextFocusUpId(openBtn.getId());
-        storeBtn.setNextFocusDownId(storeBtn.getId());
-        storeBtn.setNextFocusLeftId(storeBtn.getId());
-        storeBtn.setNextFocusRightId(storeBtn.getId());
+        thirdBtn.setNextFocusUpId(openBtn.getId());
+        thirdBtn.setNextFocusDownId(uninstallBtn.getId());
+        thirdBtn.setNextFocusLeftId(thirdBtn.getId());
+        thirdBtn.setNextFocusRightId(thirdBtn.getId());
+
+        uninstallBtn.setNextFocusUpId(thirdBtn.getId());
+        uninstallBtn.setNextFocusDownId(uninstallBtn.getId());
+        uninstallBtn.setNextFocusLeftId(uninstallBtn.getId());
+        uninstallBtn.setNextFocusRightId(uninstallBtn.getId());
 
         centerRow.addView(rightCol, new LinearLayout.LayoutParams(-2, -2));
         backdrop.addView(centerRow, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
@@ -1622,6 +1764,277 @@ public class MainActivity extends Activity {
         });
         btn.setOnClickListener(v -> onClick.run());
         return btn;
+    }
+
+    private boolean isInstalledFromPlayStore(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        try {
+            PackageManager pm = getPackageManager();
+            InstallSourceInfo info = pm.getInstallSourceInfo(pkg);
+            if (info != null) {
+                String installer = info.getInstallingPackageName();
+                if ("com.android.vending".equals(installer)
+                        || "com.google.android.feedback".equals(installer)) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private void openAppDetailsSettings(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", pkg, null));
+            details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(details);
+        } catch (Exception e) {
+            Toast.makeText(this, "Unable to open App Info", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void uninstallAppPackage(String pkg, String label) {
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+            boolean isFactorySystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                    && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
+            if (isFactorySystem) {
+                Toast.makeText(this, (label != null ? label : "System app") + " is a system app — opening App Info", Toast.LENGTH_SHORT).show();
+                openAppDetailsSettings(pkg);
+                return;
+            }
+        } catch (Exception ignored) {}
+        try {
+            Intent del = new Intent(Intent.ACTION_DELETE, Uri.fromParts("package", pkg, null));
+            del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(del);
+        } catch (Exception e) {
+            openAppDetailsSettings(pkg);
+        }
+    }
+
+    private void startHomeMediaListening() {
+        MediaMonitorService.addListener(homeNotifMediaListener);
+        if (homeMediaSessionManager == null) {
+            homeMediaSessionManager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+        }
+        if (homeMediaSessionManager != null && !homeMediaListening) {
+            try {
+                ComponentName listenerComp = new ComponentName(this, MediaMonitorService.class);
+                homeMediaSessionManager.addOnActiveSessionsChangedListener(homeSessionsListener, listenerComp);
+                homeMediaListening = true;
+            } catch (SecurityException | IllegalArgumentException ignored) {}
+        }
+        refreshHomeNowPlaying();
+    }
+
+    private void stopHomeMediaListening() {
+        MediaMonitorService.removeListener(homeNotifMediaListener);
+        if (homeMediaSessionManager != null && homeMediaListening) {
+            try {
+                homeMediaSessionManager.removeOnActiveSessionsChangedListener(homeSessionsListener);
+            } catch (Exception ignored) {}
+            homeMediaListening = false;
+        }
+        clearHomeTrackedControllers();
+    }
+
+    private void clearHomeTrackedControllers() {
+        for (MediaController mc : homeTrackedControllers) {
+            try {
+                mc.unregisterCallback(homeControllerCallback);
+            } catch (Exception ignored) {}
+        }
+        homeTrackedControllers.clear();
+    }
+
+    private void refreshHomeNowPlaying() {
+        if (homeMediaSessionManager == null) {
+            homeMediaSessionManager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+        }
+        if (homeMediaSessionManager == null) {
+            hideHomeNowPlaying();
+            return;
+        }
+        try {
+            ComponentName listenerComp = new ComponentName(this, MediaMonitorService.class);
+            List<MediaController> list = homeMediaSessionManager.getActiveSessions(listenerComp);
+            updateHomeNowPlaying(list);
+        } catch (Exception e) {
+            hideHomeNowPlaying();
+        }
+    }
+
+    private void hideHomeNowPlaying() {
+        homeLastMediaKey = null;
+        homeLastArtUrl = null;
+        if (homeNowPlayingRow != null) {
+            homeNowPlayingRow.setVisibility(View.GONE);
+        }
+    }
+
+    private void updateHomeNowPlaying(List<MediaController> controllers) {
+        if (homeNowPlayingRow == null) return;
+        clearHomeTrackedControllers();
+
+        MediaController best = null;
+        int bestPriority = -1;
+        if (controllers != null) {
+            for (MediaController mc : controllers) {
+                if (mc == null) continue;
+                try {
+                    mc.registerCallback(homeControllerCallback, handler);
+                    homeTrackedControllers.add(mc);
+                } catch (Exception ignored) {}
+                PlaybackState ps = mc.getPlaybackState();
+                int st = ps != null ? ps.getState() : PlaybackState.STATE_NONE;
+                boolean playing = st == PlaybackState.STATE_PLAYING
+                        || st == PlaybackState.STATE_BUFFERING
+                        || st == PlaybackState.STATE_FAST_FORWARDING
+                        || st == PlaybackState.STATE_REWINDING;
+                boolean paused = st == PlaybackState.STATE_PAUSED;
+                if (!playing && !paused) continue;
+                MediaMetadata meta = mc.getMetadata();
+                String t = meta != null ? meta.getString(MediaMetadata.METADATA_KEY_TITLE) : null;
+                if (t == null || t.trim().isEmpty()) {
+                    CharSequence dt = meta != null ? meta.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) : null;
+                    t = dt != null ? dt.toString() : null;
+                }
+                if (t == null || t.trim().isEmpty()) continue;
+                int prio = playing ? 2 : 1;
+                if (prio > bestPriority) {
+                    bestPriority = prio;
+                    best = mc;
+                }
+            }
+        }
+
+        if (best == null) {
+            hideHomeNowPlaying();
+            return;
+        }
+
+        MediaMetadata meta = best.getMetadata();
+        PlaybackState ps = best.getPlaybackState();
+        boolean isPlaying = ps != null && (ps.getState() == PlaybackState.STATE_PLAYING
+                || ps.getState() == PlaybackState.STATE_BUFFERING);
+
+        String trackTitle = meta.getString(MediaMetadata.METADATA_KEY_TITLE);
+        if (trackTitle == null || trackTitle.trim().isEmpty()) {
+            CharSequence dt = meta.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+            trackTitle = dt != null ? dt.toString() : "";
+        }
+        String artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        if (artist == null || artist.trim().isEmpty()) {
+            artist = meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+        }
+        if (artist == null || artist.trim().isEmpty()) {
+            CharSequence ds = meta.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
+            artist = ds != null ? ds.toString() : "";
+        }
+
+        String pkg = best.getPackageName();
+        String appName = pkg;
+        Drawable appIcon = null;
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            CharSequence lbl = pm.getApplicationLabel(ai);
+            if (lbl != null && lbl.length() > 0) appName = lbl.toString();
+            appIcon = pm.getApplicationIcon(ai);
+        } catch (Exception ignored) {}
+
+        homeNowPlayingTitle.setText(trackTitle.trim());
+        if (artist != null && !artist.trim().isEmpty()) {
+            homeNowPlayingArtist.setText(artist.trim());
+            homeNowPlayingArtist.setVisibility(View.VISIBLE);
+        } else {
+            homeNowPlayingArtist.setVisibility(View.GONE);
+        }
+        if (appIcon != null) {
+            homeNowPlayingAppIcon.setImageDrawable(appIcon);
+            homeNowPlayingAppIcon.setVisibility(View.VISIBLE);
+        } else {
+            homeNowPlayingAppIcon.setVisibility(View.GONE);
+        }
+        homeNowPlayingApp.setText((appName != null ? appName : "Music") + (isPlaying ? "  •  Playing" : "  •  Paused"));
+
+        String mediaKey = pkg + "|" + trackTitle + "|" + (artist != null ? artist : "");
+        Bitmap artBmp = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (artBmp == null) artBmp = meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (artBmp == null) artBmp = meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+
+        String artUriStr = null;
+        if (artBmp == null) {
+            artUriStr = meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+            if (artUriStr == null || artUriStr.isEmpty()) artUriStr = meta.getString(MediaMetadata.METADATA_KEY_ART_URI);
+            if (artUriStr == null || artUriStr.isEmpty()) artUriStr = meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI);
+        }
+
+        if (artBmp != null) {
+            homeLastArtUrl = null;
+            homeNowPlayingArt.setImageBitmap(artBmp);
+            homeNowPlayingArt.setPadding(0, 0, 0, 0);
+            homeNowPlayingArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            homeNowPlayingArt.setColorFilter(null);
+            homeNowPlayingArt.setBackgroundColor(0x22000000);
+        } else if (artUriStr != null && !artUriStr.isEmpty()) {
+            if (!artUriStr.equals(homeLastArtUrl) || !mediaKey.equals(homeLastMediaKey)) {
+                homeLastArtUrl = artUriStr;
+                setHomeNowPlayingPlaceholderArt();
+                fetchHomeArtFromUri(artUriStr, mediaKey);
+            }
+        } else {
+            homeLastArtUrl = null;
+            setHomeNowPlayingPlaceholderArt();
+        }
+        homeLastMediaKey = mediaKey;
+        homeNowPlayingRow.setVisibility(View.VISIBLE);
+    }
+
+    private void setHomeNowPlayingPlaceholderArt() {
+        homeNowPlayingArt.setImageResource(R.drawable.ic_music_note);
+        homeNowPlayingArt.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        homeNowPlayingArt.setPadding(dp(10), dp(10), dp(10), dp(10));
+        homeNowPlayingArt.setColorFilter(0xCCFFFFFF);
+        homeNowPlayingArt.setBackgroundColor(0x38000000);
+    }
+
+    private void fetchHomeArtFromUri(String uriStr, String expectedKey) {
+        new Thread(() -> {
+            Bitmap loaded = null;
+            try {
+                if (uriStr.startsWith("http://") || uriStr.startsWith("https://")) {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(uriStr).openConnection();
+                    conn.setConnectTimeout(4500);
+                    conn.setReadTimeout(4500);
+                    conn.setDoInput(true);
+                    conn.connect();
+                    try (InputStream is = conn.getInputStream()) {
+                        loaded = BitmapFactory.decodeStream(is);
+                    }
+                    conn.disconnect();
+                } else {
+                    try (InputStream is = getContentResolver().openInputStream(Uri.parse(uriStr))) {
+                        if (is != null) loaded = BitmapFactory.decodeStream(is);
+                    }
+                }
+            } catch (Exception ignored) {}
+            final Bitmap finalBmp = loaded;
+            if (finalBmp != null) {
+                handler.post(() -> {
+                    if (expectedKey.equals(homeLastMediaKey) && homeNowPlayingArt != null) {
+                        homeNowPlayingArt.setImageBitmap(finalBmp);
+                        homeNowPlayingArt.setPadding(0, 0, 0, 0);
+                        homeNowPlayingArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        homeNowPlayingArt.setColorFilter(null);
+                        homeNowPlayingArt.setBackgroundColor(0x22000000);
+                    }
+                });
+            }
+        }).start();
     }
 
     private void openInPlayStore(String pkg) {

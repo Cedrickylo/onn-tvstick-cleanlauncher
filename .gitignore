@@ -25,4 +25,5 @@ shots/
 Thumbs.db
 *.swp
 .idea/
+*.iml
 .vscode/

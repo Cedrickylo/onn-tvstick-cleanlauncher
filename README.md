@@ -27,16 +27,16 @@ Install everything over Wi-Fi in **one command** on **Windows, macOS, or Linux**
 ## Features
 
 ### Minimal, Fast Home Screen
-- **Zero ads & zero recommendations** — clean clock, greeting, date, top-right status pills (Wi-Fi, Screensaver, Settings), and a 5-slot **Favorites Bar** dock.
+- **Zero ads & zero recommendations** — clean clock, greeting, date, transparent **Now Playing** media widget (album art, track title, artist, source app icon & name) tucked cleanly below Date & Time, top-right status pills (Wi-Fi, Screensaver, Settings), and a 5-slot **Favorites Bar** dock.
 - **12 curated 1080p nature wallpapers** from Wikimedia Commons that smoothly crossfade every 10 minutes (or cycle on demand from Home Settings / remote shortcut).
-- **Inline Favorites Bar Editor** — hold `OK` on any app card (or open **Home Settings → Edit Favorites Bar Layout**) to move, swap, add, or remove docked apps directly from your couch.
-- **Adaptive single-ring focus highlight** — dark obsidian border on bright/white app banners (YouTube, Netflix, Play Store, YouTube Music) and crisp white border on dark banners (Apple TV, Disney+, Spotify, Prime Video), with smooth single-motion scaling and zero double-highlight artifacts.
+- **Inline Favorites Bar Editor & Hold-OK App Menu** — hold `OK` on any app card to **Move / Add to Favorites**, **Open**, jump to **View in Play Store** (or **More Info** in Android TV App Settings for sideloaded apps), or **Uninstall** directly.
+- **Adaptive single-ring focus highlight** — dark obsidian border with a crisp white outer edge on bright/white app banners (YouTube, Netflix, Play Store, YouTube Music) and crisp white border on dark banners (Apple TV, Disney+, Spotify, Prime Video), snapping cleanly with zero double-highlight artifacts.
 - **Built-in Auto Screensaver** — configurable Home idle timeout (`Off`, `1`, `2`, `5`, `10`, `15` minutes) with instant wake on any remote button without triggering background menus.
 
 ### Quick Settings Control Center & Material You Media Player
 - **Compact floating Control Center** (`Wi-Fi`, `Bluetooth`, `Sleep Timer`, `Screensaver`, `Audio Output`, `Home Settings`) plus quick header shortcuts for **Google TV Quick Settings** and **All Settings** with clean borderless highlight labels.
-- **Live Material You Media Player** — shows real-time album art, song/video title, artist, app badge, audio output pill, previous/play-pause/next transport buttons, and an animated squiggly progress bar for Spotify, YouTube Music, Plex, BitChord TV, and any Android MediaSession player.
-- **Embedded TV Notifications** — displays TV-relevant system, Play Store, and remote firmware alerts inside Quick Settings while filtering out Google Account sign-in noise.
+- **Live Material You Media Player** — shows real-time album art, song/video title, artist, app badge, audio output pill, previous/play-pause/next transport buttons, and an animated squiggly progress bar for Spotify, YouTube Music, Plex, BitChord TV, and any Android MediaSession player. Can be shown/hidden or moved **Left of Quick Panel (Default)** or **Inside Quick Settings** between tiles and notifications.
+- **Embedded TV Notifications & Unified Scrolling** — displays TV-relevant system, Play Store, and remote firmware alerts inside Quick Settings while filtering out Google Account sign-in noise; can be toggled ON/OFF in Home Settings, and when the Music Player is placed inside Quick Settings with Notifications enabled, the entire Quick Settings card scrolls smoothly as one container.
 - **Auto-scaled to system font size** — cleanly adapts across Small, Default, Large, and Largest (`1.3×`) Android TV display/font scales, with automatic horizontal marquee on focused truncated titles and active Media Player cards.
 
 ### Native Floating Sub-Panels
@@ -204,7 +204,7 @@ onn-tvstick-cleanlauncher/
 ├── install.bat / install.sh          # Convenience launchers for Windows / macOS & Linux
 ├── restore.py                        # One-command revert back to stock Google TV
 ├── releases/
-│   └── tvhome-v2.3.2.apk             # Pre-built signed APK (no SDK required to install)
+│   └── tvhome-v2.4.apk               # Pre-built signed APK (no SDK required to install)
 ├── examples/
 │   └── onn-google-tv-xna/debloat.txt # Verified Android 14 bootloop-safe disable list
 ├── tools/
