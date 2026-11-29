@@ -44,6 +44,9 @@ public class OnnRemoteGlyphView extends View {
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint captionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint brandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint holdPillFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint holdPillStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint holdTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF bodyRect = new RectF();
     private final RectF pillRect = new RectF();
@@ -107,6 +110,16 @@ public class OnnRemoteGlyphView extends View {
         brandPaint.setColor(0x70FFFFFF);
         brandPaint.setTextAlign(Paint.Align.CENTER);
         brandPaint.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+
+        holdPillFillPaint.setColor(0xFF0D1420);
+        holdPillFillPaint.setStyle(Paint.Style.FILL);
+        holdPillStrokePaint.setColor(0xFFA8C7FA);
+        holdPillStrokePaint.setStyle(Paint.Style.STROKE);
+        holdPillStrokePaint.setStrokeWidth(dp(1.2f));
+        holdTextPaint.setColor(Color.WHITE);
+        holdTextPaint.setTextAlign(Paint.Align.CENTER);
+        holdTextPaint.setTypeface(Typeface.create("sans-serif-bold", Typeface.BOLD));
+        holdTextPaint.setTextSize(dp(7.6f));
 
         assistantIcon = loadVector(ctx, R.drawable.ic_assistant);
         settingsIcon = loadVector(ctx, R.drawable.ic_settings);
@@ -196,8 +209,15 @@ public class OnnRemoteGlyphView extends View {
         drawCircleShell(c, cx, yHome, rBtn * 1.04f, homeActive, true);
         drawDrawableIcon(c, homeIcon, cx, yHome, rBtn * 1.08f, homeActive ? 0xFF0D1420 : 0xDDE8EAED);
         if (homeActive) {
-            captionPaint.setTextSize(dp(6.8f));
-            c.drawText("HOLD", cx, yHome + rBtn * 1.62f, captionPaint);
+            float badgeW = holdTextPaint.measureText("HOLD") + dp(10);
+            float badgeH = dp(13);
+            float badgeCy = yHome + rBtn * 2.02f;
+            pillRect.set(cx - badgeW / 2f, badgeCy - badgeH / 2f, cx + badgeW / 2f, badgeCy + badgeH / 2f);
+            c.drawRoundRect(pillRect, badgeH / 2f, badgeH / 2f, holdPillFillPaint);
+            c.drawRoundRect(pillRect, badgeH / 2f, badgeH / 2f, holdPillStrokePaint);
+            Paint.FontMetrics fm = holdTextPaint.getFontMetrics();
+            float ty = badgeCy - (fm.ascent + fm.descent) / 2f;
+            c.drawText("HOLD", cx, ty, holdTextPaint);
         }
 
         boolean tvActive = BTN_LIVE_TV.equals(highlightedButton);

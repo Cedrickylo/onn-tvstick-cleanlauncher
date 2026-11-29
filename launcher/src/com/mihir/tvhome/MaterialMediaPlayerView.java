@@ -92,6 +92,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private LinearLayout metaCol;
     private LinearLayout transportRow;
     private LinearLayout progressCol;
+    private LinearLayout timeRow;
     private LinearLayout idleHeader;
     private FrameLayout sideArtWrap;
     private ImageView sideArtView;
@@ -454,25 +455,30 @@ public class MaterialMediaPlayerView extends FrameLayout {
         transportRow.addView(prevBtn, new LinearLayout.LayoutParams(tBtnSz, tBtnSz));
 
         progressCol = new LinearLayout(ctx);
-        progressCol.setOrientation(LinearLayout.HORIZONTAL);
+        progressCol.setOrientation(LinearLayout.VERTICAL);
         progressCol.setGravity(Gravity.CENTER_VERTICAL);
+
+        squigglyProgress = new MaterialSquigglyProgressView(ctx);
+        squigglyProgress.setAccentColor(paletteAccent);
+        progressCol.addView(squigglyProgress, new LinearLayout.LayoutParams(-1, dp(16)));
+
+        timeRow = new LinearLayout(ctx);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
 
         elapsedText = text(9.5f, "sans-serif-medium", 0xCCE8EAED);
         elapsedText.setIncludeFontPadding(false);
         elapsedText.setSingleLine(true);
         elapsedText.setText("0:00");
-        progressCol.addView(elapsedText, llp(-2, -2, 0, 0, dp(6), 0));
-
-        squigglyProgress = new MaterialSquigglyProgressView(ctx);
-        squigglyProgress.setAccentColor(paletteAccent);
-        progressCol.addView(squigglyProgress, new LinearLayout.LayoutParams(0, dp(16), 1f));
+        timeRow.addView(elapsedText, new LinearLayout.LayoutParams(0, -2, 1f));
 
         durationText = text(9.5f, "sans-serif-medium", 0xA8E8EAED);
         durationText.setIncludeFontPadding(false);
         durationText.setSingleLine(true);
         durationText.setText("0:00");
         durationText.setGravity(Gravity.END);
-        progressCol.addView(durationText, llp(-2, -2, dp(6), 0, 0, 0));
+        timeRow.addView(durationText, new LinearLayout.LayoutParams(-2, -2));
+
+        progressCol.addView(timeRow, llp(-1, -2, dp(3), dp(1), dp(3), 0));
 
         LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(0, -2, 1f);
         pclp.setMargins(dp(8), 0, dp(8), 0);
@@ -866,14 +872,35 @@ public class MaterialMediaPlayerView extends FrameLayout {
             transportRow.addView(nextBtn, new LinearLayout.LayoutParams(tBtnSz, tBtnSz));
         }
 
+        if (progressCol != null && elapsedText != null && durationText != null && squigglyProgress != null) {
+            detatchFromParent(elapsedText);
+            detatchFromParent(squigglyProgress);
+            detatchFromParent(durationText);
+            detatchFromParent(timeRow);
+            progressCol.removeAllViews();
+            if (timeRow != null) timeRow.removeAllViews();
+
+            if (compactMode) {
+                progressCol.setOrientation(LinearLayout.HORIZONTAL);
+                progressCol.setGravity(Gravity.CENTER_VERTICAL);
+                progressCol.addView(elapsedText, llp(-2, -2, 0, 0, dp(6), 0));
+                progressCol.addView(squigglyProgress, new LinearLayout.LayoutParams(0, dp(12), 1f));
+                progressCol.addView(durationText, llp(-2, -2, dp(6), 0, 0, 0));
+            } else {
+                progressCol.setOrientation(LinearLayout.VERTICAL);
+                progressCol.setGravity(Gravity.CENTER_VERTICAL);
+                progressCol.addView(squigglyProgress, new LinearLayout.LayoutParams(-1, dp(16)));
+                if (timeRow != null) {
+                    timeRow.addView(elapsedText, new LinearLayout.LayoutParams(0, -2, 1f));
+                    timeRow.addView(durationText, new LinearLayout.LayoutParams(-2, -2));
+                    progressCol.addView(timeRow, llp(-1, -2, dp(3), dp(1), dp(3), 0));
+                }
+            }
+        }
+
         float timeSp = compactMode ? 8.5f : 9.5f;
         if (elapsedText != null) elapsedText.setTextSize(TypedValue.COMPLEX_UNIT_SP, timeSp);
         if (durationText != null) durationText.setTextSize(TypedValue.COMPLEX_UNIT_SP, timeSp);
-        if (squigglyProgress != null && squigglyProgress.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) squigglyProgress.getLayoutParams();
-            slp.height = compactMode ? dp(12) : dp(16);
-            squigglyProgress.setLayoutParams(slp);
-        }
         if (transportRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams trlp = (LinearLayout.LayoutParams) transportRow.getLayoutParams();
             trlp.topMargin = compactMode ? dp(2) : dp(4);
@@ -931,7 +958,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         }
         if (isActive) {
             float base = showProgressBar
-                    ? (embeddedInsideQuickSettings ? 134f : 142f)
+                    ? (embeddedInsideQuickSettings ? 144f : 152f)
                     : (embeddedInsideQuickSettings ? 102f : 108f);
             return dp(base * (1f + (fs - 1f) * 0.28f));
         }

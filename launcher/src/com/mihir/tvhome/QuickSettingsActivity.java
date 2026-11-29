@@ -103,6 +103,7 @@ public class QuickSettingsActivity extends Activity {
     private LinearLayout slideContentLayout;
     private boolean currentPanelIsDrawer = false;
     private String lastHomeSettingsFocusedTag = null;
+    private String lastMusicSettingsFocusedTag = null;
 
     private View wifiTile;
     private View btTile;
@@ -4119,10 +4120,15 @@ public class QuickSettingsActivity extends Activity {
                 openHomeWallpaperPickerInDrawer();
                 return;
             }
+            // Back inside Music Player Position returns to the Customize Music Player submenu!
+            if ("home_settings_music_pos".equals(currentActivePanel)) {
+                openHomeMusicSettingsInDrawer();
+                return;
+            }
             // Back inside Home Settings sub-pickers smoothly returns to the Home Settings slide-over drawer!
             if ("home_settings_screensaver".equals(currentActivePanel)
                     || "home_settings_wallpaper".equals(currentActivePanel)
-                    || "home_settings_music_pos".equals(currentActivePanel)) {
+                    || "home_settings_music".equals(currentActivePanel)) {
                 currentActivePanel = "home_settings";
                 View restore = refreshHomeSettingsUi(false);
                 if (restore != null) restore.post(restore::requestFocus);
@@ -4278,78 +4284,43 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowQsMusic);
         focusableRows.add(rowQsMusic);
 
-        String musicPosLabel;
+        String posShort;
         if (MainActivity.QS_MUSIC_POS_TOP.equals(musicPos)) {
-            musicPosLabel = "Top of Quick Settings (Below Date & Time)";
+            posShort = "Top of Panel";
         } else if (MainActivity.QS_MUSIC_POS_INSIDE.equals(musicPos)) {
-            musicPosLabel = "Inside Quick Settings (Between Tiles & Notifications)";
+            posShort = "Between Tiles & Notifs";
         } else {
-            musicPosLabel = "Left of Quick Panel (Default)";
+            posShort = "Left of Panel";
         }
-        View rowMusicPos = createPanelRow(
+        String musicCustomizeSub = showMusic
+                ? (posShort + (compactMusic ? " • Compact" : " • Standard") + (musicArtBg ? "" : " • Solid BG")
+                + (musicShowProgress ? "" : " • No Bar"))
+                : "Enable Show Music Player to customize";
+
+        View rowCustomizeMusic = createPanelRow(
                 R.drawable.ic_launcher_tune,
-                "Music Player Position",
-                musicPosLabel,
+                "Customize Music Player",
+                musicCustomizeSub,
                 false,
-                () -> {
-                    lastHomeSettingsFocusedTag = "qs_music_pos";
-                    openHomeMusicPositionPickerInDrawer();
-                }
+                showMusic ? () -> {
+                    lastHomeSettingsFocusedTag = "qs_music_customize";
+                    lastMusicSettingsFocusedTag = null;
+                    openHomeMusicSettingsInDrawer();
+                } : null
         );
-        rowMusicPos.setTag("qs_music_pos");
-        slideContentLayout.addView(rowMusicPos);
-        focusableRows.add(rowMusicPos);
-
-        View rowCompactMusic = createTogglePanelRow(
-                R.drawable.ic_music_note,
-                "Compact Music Player",
-                compactMusic ? "Sleek single-row player controls" : "Full-size Material You card",
-                compactMusic,
-                () -> {
-                    lastHomeSettingsFocusedTag = "qs_music_compact";
-                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, !compactMusic).apply();
-                    applyQuickSettingsLayoutPrefs();
-                    View restore = refreshHomeSettingsUi(false);
-                    if (restore != null) restore.post(restore::requestFocus);
-                }
-        );
-        rowCompactMusic.setTag("qs_music_compact");
-        slideContentLayout.addView(rowCompactMusic);
-        focusableRows.add(rowCompactMusic);
-
-        View rowMusicArtBg = createTogglePanelRow(
-                R.drawable.ic_wallpaper,
-                "Album Art as Background",
-                musicArtBg ? "Blurred album art fills player card" : "Solid card with album art on left",
-                musicArtBg,
-                () -> {
-                    lastHomeSettingsFocusedTag = "qs_music_art_bg";
-                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, !musicArtBg).apply();
-                    applyQuickSettingsLayoutPrefs();
-                    View restore = refreshHomeSettingsUi(false);
-                    if (restore != null) restore.post(restore::requestFocus);
-                }
-        );
-        rowMusicArtBg.setTag("qs_music_art_bg");
-        slideContentLayout.addView(rowMusicArtBg);
-        focusableRows.add(rowMusicArtBg);
-
-        View rowMusicProgress = createTogglePanelRow(
-                R.drawable.ic_music_note,
-                "Show Progress Bar & Time",
-                musicShowProgress ? "Seek bar and elapsed/total time visible" : "Progress bar and timestamps hidden",
-                musicShowProgress,
-                () -> {
-                    lastHomeSettingsFocusedTag = "qs_music_progress";
-                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, !musicShowProgress).apply();
-                    applyQuickSettingsLayoutPrefs();
-                    View restore = refreshHomeSettingsUi(false);
-                    if (restore != null) restore.post(restore::requestFocus);
-                }
-        );
-        rowMusicProgress.setTag("qs_music_progress");
-        slideContentLayout.addView(rowMusicProgress);
-        focusableRows.add(rowMusicProgress);
+        rowCustomizeMusic.setTag("qs_music_customize");
+        if (!showMusic) {
+            rowCustomizeMusic.setAlpha(0.38f);
+            rowCustomizeMusic.setEnabled(false);
+            rowCustomizeMusic.setFocusable(false);
+            rowCustomizeMusic.setFocusableInTouchMode(false);
+            rowCustomizeMusic.setClickable(false);
+            rowCustomizeMusic.setOnClickListener(null);
+        }
+        slideContentLayout.addView(rowCustomizeMusic);
+        if (showMusic) {
+            focusableRows.add(rowCustomizeMusic);
+        }
 
         addPanelSectionHeader("REMOTE BUTTONS");
         View rowRemoteVisual = createPanelRow(
@@ -4877,6 +4848,113 @@ public class QuickSettingsActivity extends Activity {
         dlg.show();
     }
 
+    private void openHomeMusicSettingsInDrawer() {
+        currentActivePanel = "home_settings_music";
+        slideContentLayout.removeAllViews();
+        slideScrollView.scrollTo(0, 0);
+
+        TextView head = text(17, "sans-serif-bold", Color.WHITE);
+        head.setText("Customize Music Player");
+        head.setIncludeFontPadding(false);
+        slideContentLayout.addView(head, llp(-1, -2, dp(2), dp(2), 0, 0));
+
+        TextView sub = text(10.5f, "sans-serif", 0xFF9AA0A6);
+        sub.setText("Position, layout, artwork background & progress bar • Press BACK");
+        sub.setIncludeFontPadding(false);
+        slideContentLayout.addView(sub, llp(-1, -2, dp(2), dp(3), 0, dp(10)));
+
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        boolean compactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
+        boolean musicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
+        boolean musicShowProgress = sp.getBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
+        String musicPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
+
+        String musicPosLabel;
+        if (MainActivity.QS_MUSIC_POS_TOP.equals(musicPos)) {
+            musicPosLabel = "Top of Quick Settings (Below Date & Time)";
+        } else if (MainActivity.QS_MUSIC_POS_INSIDE.equals(musicPos)) {
+            musicPosLabel = "Inside Quick Settings (Between Tiles & Notifications)";
+        } else {
+            musicPosLabel = "Left of Quick Panel (Default)";
+        }
+
+        List<View> rows = new ArrayList<>();
+
+        View rowMusicPos = createPanelRow(
+                R.drawable.ic_launcher_tune,
+                "Music Player Position",
+                musicPosLabel,
+                false,
+                () -> {
+                    lastMusicSettingsFocusedTag = "qs_music_pos";
+                    openHomeMusicPositionPickerInDrawer();
+                }
+        );
+        rowMusicPos.setTag("qs_music_pos");
+        slideContentLayout.addView(rowMusicPos);
+        rows.add(rowMusicPos);
+
+        View rowCompactMusic = createTogglePanelRow(
+                R.drawable.ic_music_note,
+                "Compact Music Player",
+                compactMusic ? "Sleek single-row player (time on left & right)" : "Full-size Material You card (time below bar)",
+                compactMusic,
+                () -> {
+                    lastMusicSettingsFocusedTag = "qs_music_compact";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, !compactMusic).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    openHomeMusicSettingsInDrawer();
+                }
+        );
+        rowCompactMusic.setTag("qs_music_compact");
+        slideContentLayout.addView(rowCompactMusic);
+        rows.add(rowCompactMusic);
+
+        View rowMusicArtBg = createTogglePanelRow(
+                R.drawable.ic_wallpaper,
+                "Album Art as Background",
+                musicArtBg ? "Blurred album art fills player card" : "Solid card with album art on left",
+                musicArtBg,
+                () -> {
+                    lastMusicSettingsFocusedTag = "qs_music_art_bg";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, !musicArtBg).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    openHomeMusicSettingsInDrawer();
+                }
+        );
+        rowMusicArtBg.setTag("qs_music_art_bg");
+        slideContentLayout.addView(rowMusicArtBg);
+        rows.add(rowMusicArtBg);
+
+        View rowMusicProgress = createTogglePanelRow(
+                R.drawable.ic_music_note,
+                "Show Progress Bar & Time",
+                musicShowProgress ? "Seek bar and elapsed/total time visible" : "Progress bar and timestamps hidden",
+                musicShowProgress,
+                () -> {
+                    lastMusicSettingsFocusedTag = "qs_music_progress";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, !musicShowProgress).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    openHomeMusicSettingsInDrawer();
+                }
+        );
+        rowMusicProgress.setTag("qs_music_progress");
+        slideContentLayout.addView(rowMusicProgress);
+        rows.add(rowMusicProgress);
+
+        chainFocusableRows(rows);
+        View focusTarget = !rows.isEmpty() ? rows.get(0) : null;
+        if (lastMusicSettingsFocusedTag != null) {
+            for (View r : rows) {
+                if (lastMusicSettingsFocusedTag.equals(r.getTag())) {
+                    focusTarget = r;
+                    break;
+                }
+            }
+        }
+        if (focusTarget != null) focusTarget.post(focusTarget::requestFocus);
+    }
+
     private void openHomeMusicPositionPickerInDrawer() {
         currentActivePanel = "home_settings_music_pos";
         slideContentLayout.removeAllViews();
@@ -4909,9 +4987,7 @@ public class QuickSettingsActivity extends Activity {
                 sp.edit().putString(MainActivity.PREF_QS_MUSIC_POSITION, opt[0]).apply();
                 applyQuickSettingsLayoutPrefs();
                 Toast.makeText(this, "Music Player: " + opt[1], Toast.LENGTH_SHORT).show();
-                currentActivePanel = "home_settings";
-                View restore = refreshHomeSettingsUi(false);
-                if (restore != null) restore.post(restore::requestFocus);
+                openHomeMusicSettingsInDrawer();
             });
             slideContentLayout.addView(row);
             rows.add(row);

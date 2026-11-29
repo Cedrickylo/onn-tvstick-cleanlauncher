@@ -194,6 +194,7 @@ public class MainActivity extends Activity {
             () -> handler.post(this::refreshHomeNowPlaying);
     private View wifiPill, ambientPill, settingsPill;
     private int glowColor = 0xFF3A3A3A;
+    private float glowCenterY = 0.78f;
     private ValueAnimator glowAnim;
     private int lastFocusedId = View.NO_ID;
     private int lastFocusedDockSlot = -1;
@@ -1653,8 +1654,9 @@ public class MainActivity extends Activity {
                     title.setText(app.label);
                 }
                 title.animate().alpha(1f).setDuration(200).start();
+                glowCenterY = 0.78f;
                 animateGlow(app.color);
-                fadeGlow(1f);
+                fadeGlow(1f, false);
                 if (!suppressFocusScroll) {
                     scroll.smoothScrollTo(0, 0);
                     savedScrollY = 0;
@@ -1664,7 +1666,9 @@ public class MainActivity extends Activity {
                 lastFocusedGridPkg = app.pkg;
                 lastFocusedDockSlot = -1;
                 lastFocusedPillIdx = -1;
-                fadeGlow(0.35f);
+                glowCenterY = 0.55f;
+                animateGlow(app.color);
+                fadeGlow(0.88f, true);
                 title.animate().alpha(0f).setDuration(200).start();
                 if (!suppressFocusScroll) {
                     scrollToRow(box);
@@ -2688,7 +2692,7 @@ public class MainActivity extends Activity {
         glowColor = color;
         GradientDrawable g = new GradientDrawable();
         g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        g.setGradientCenter(0.5f, 0.78f);
+        g.setGradientCenter(0.5f, glowCenterY);
         g.setGradientRadius(getResources().getDisplayMetrics().widthPixels * 0.62f);
         g.setColors(new int[]{withAlpha(color, 0.5f), withAlpha(color, 0.14f), Color.TRANSPARENT});
         glow.setBackground(g);
@@ -2703,8 +2707,12 @@ public class MainActivity extends Activity {
     }
 
     private void fadeGlow(float alpha) {
+        fadeGlow(alpha, alpha < 1f);
+    }
+
+    private void fadeGlow(float alpha, boolean showGridShade) {
         glow.animate().alpha(alpha).setDuration(300).start();
-        gridShade.animate().alpha(alpha < 1f ? 1f : 0f).setDuration(300).start();
+        gridShade.animate().alpha(showGridShade ? 1f : 0f).setDuration(300).start();
     }
 
     // ---------------------------------------------------------------- wallpaper
