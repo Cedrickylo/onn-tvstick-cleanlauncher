@@ -22,6 +22,8 @@ public class KeyInterceptorService extends AccessibilityService {
     private static KeyInterceptorService sInstance;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long lastHomeRedirectMs = 0L;
+    private long lastQsRedirectMs = 0L;
+    private static volatile long allowGoogleTvQsUntilMs = 0L;
     private boolean homeLongPressTriggered = false;
     private boolean homePressedDuringDream = false;
 
@@ -45,11 +47,19 @@ public class KeyInterceptorService extends AccessibilityService {
 
     private final Runnable homeLongPressRunnable = () -> {
         homeLongPressTriggered = true;
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", Context.MODE_PRIVATE);
+        String target = sp.getString(RemoteActions.PREF_BTN_HOME_LONG, RemoteActions.DEFAULT_HOME_LONG_TARGET);
+        if (RemoteActions.ACTION_SYSTEM_DEFAULT.equals(target) || RemoteActions.ACTION_NONE.equals(target)) {
+            if (homePressedDuringDream || isDreamCurrentlyShowing()) {
+                dismissDreamNow();
+            }
+            return;
+        }
         if (homePressedDuringDream || isDreamCurrentlyShowing()) {
             dismissDreamNow();
-            handler.postDelayed(() -> openQuickSettingsFromRemote(false), 200L);
+            handler.postDelayed(() -> dispatchConfiguredTarget(target), 200L);
         } else {
-            openQuickSettingsFromRemote(false);
+            dispatchConfiguredTarget(target);
         }
     };
 
@@ -59,10 +69,10 @@ public class KeyInterceptorService extends AccessibilityService {
         sInstance = this;
         AccessibilityServiceInfo info = getServiceInfo();
         if (info == null) info = new AccessibilityServiceInfo();
-        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOWS_CHANGED;
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
         info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
-        info.notificationTimeout = 50;
+        info.notificationTimeout = 40;
         setServiceInfo(info);
 
         if (!isDreamReceiverRegistered) {
@@ -76,6 +86,7 @@ public class KeyInterceptorService extends AccessibilityService {
         }
 
         // If booted into stock Google TV launcher before service connected, switch to tvhome.
+        handler.post(this::redirectIfStockHomeVisible);
         handler.postDelayed(this::redirectIfStockHomeVisible, 250);
     }
 
@@ -84,10 +95,12 @@ public class KeyInterceptorService extends AccessibilityService {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root != null && root.getPackageName() != null) {
                 String pkg = root.getPackageName().toString();
-                if ("com.google.android.apps.tv.launcherx".equals(pkg)) {
-                    launchCustomHome();
-                } else if (isDreamPackage(pkg)) {
+                CharSequence clsCs = root.getClassName();
+                String cls = clsCs != null ? clsCs.toString() : "";
+                if (isDreamPackage(pkg)) {
                     isDreamActive = true;
+                } else {
+                    checkAndEnforceCustomLauncher(pkg, cls);
                 }
             }
         } catch (Exception ignored) { }
@@ -120,6 +133,7 @@ public class KeyInterceptorService extends AccessibilityService {
     public static boolean openGoogleTvQuickSettings() {
         KeyInterceptorService inst = sInstance;
         if (inst == null) return false;
+        allowGoogleTvQsUntilMs = SystemClock.uptimeMillis() + 3500L;
         inst.handler.postDelayed(() -> {
             try {
                 boolean ok = inst.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
@@ -186,11 +200,23 @@ public class KeyInterceptorService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (event == null) return;
+        int type = event.getEventType();
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             return;
         }
         CharSequence pkgCs = event.getPackageName();
         CharSequence clsCs = event.getClassName();
+        if (pkgCs == null && type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            try {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null) {
+                    pkgCs = root.getPackageName();
+                    clsCs = root.getClassName();
+                }
+            } catch (Exception ignored) {}
+        }
         if (pkgCs == null) return;
         String pkg = pkgCs.toString();
         String cls = clsCs != null ? clsCs.toString() : "";
@@ -203,19 +229,50 @@ public class KeyInterceptorService extends AccessibilityService {
             isDreamActive = false;
         }
 
-        boolean isStockLauncherHome = "com.google.android.apps.tv.launcherx".equals(pkg)
-                && (cls.contains("HomeActivity") || cls.contains("VanillaModeHomeActivity"));
-        boolean isRecoveryHome = "com.google.android.tungsten.setupwraith".equals(pkg)
-                && cls.contains("RecoveryActivity");
+        checkAndEnforceCustomLauncher(pkg, cls);
+    }
 
-        if (isStockLauncherHome || isRecoveryHome) {
-            long now = SystemClock.uptimeMillis();
-            if (now - lastHomeRedirectMs > 250) {
+    private boolean isAllowedLauncherxScreen(String cls) {
+        if (cls == null) return false;
+        return cls.contains("ProfileChooser")
+                || cls.contains("AccountVerification")
+                || cls.contains("ProfileLock")
+                || cls.contains("AppInstaller")
+                || cls.contains("AddChannel")
+                || cls.contains("Reauth")
+                || cls.contains("EntityActivity")
+                || cls.contains("ChatActivity")
+                || cls.contains("BluetoothValidation");
+    }
+
+    private void checkAndEnforceCustomLauncher(String pkg, String cls) {
+        long now = SystemClock.uptimeMillis();
+        if ("com.google.android.apps.tv.launcherx".equals(pkg)) {
+            if (cls != null && cls.contains("DashboardHandler")) {
+                if (now > allowGoogleTvQsUntilMs && now - lastQsRedirectMs > 600) {
+                    lastQsRedirectMs = now;
+                    android.util.Log.i("TVKey", "Redirecting unintended Google TV Quick Settings -> TV Home QS");
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    handler.postDelayed(() -> openQuickSettingsFromRemote(false), 120L);
+                }
+                return;
+            }
+            if (!isAllowedLauncherxScreen(cls) && now - lastHomeRedirectMs > 220) {
                 lastHomeRedirectMs = now;
                 android.util.Log.i("TVKey", "Redirecting stock home window: " + pkg + "/" + cls);
                 QuickSettingsActivity.closeIfOpen();
                 launchCustomHome();
             }
+            return;
+        }
+
+        boolean isRecoveryHome = "com.google.android.tungsten.setupwraith".equals(pkg)
+                && cls != null && cls.contains("RecoveryActivity");
+        if (isRecoveryHome && now - lastHomeRedirectMs > 220) {
+            lastHomeRedirectMs = now;
+            android.util.Log.i("TVKey", "Redirecting SetupWraith recovery home: " + pkg + "/" + cls);
+            QuickSettingsActivity.closeIfOpen();
+            launchCustomHome();
         }
     }
 
@@ -295,20 +352,16 @@ public class KeyInterceptorService extends AccessibilityService {
             return true;
         }
 
-        // 2. Intercepted launcher/remote keys: YouTube, Settings, Profile, Live TV
-        boolean match = (code == KeyEvent.KEYCODE_BUTTON_3
-                || code == KeyEvent.KEYCODE_NOTIFICATION
-                || code == KeyEvent.KEYCODE_SETTINGS
-                || code == KeyEvent.KEYCODE_PROFILE_SWITCH
-                || code == KeyEvent.KEYCODE_GUIDE);
-
-        if (match) {
+        // 2. Intercepted customizable remote keys (Assistant, Settings, Profile, Live TV, 4 App shortcuts).
+        //    If configured to ACTION_SYSTEM_DEFAULT, let the key pass through natively to the OS/OEM handler!
+        String configuredTarget = getCustomTargetForKey(code);
+        if (configuredTarget != null && !RemoteActions.ACTION_SYSTEM_DEFAULT.equals(configuredTarget)) {
             if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 if (isDreamCurrentlyShowing()) {
                     dismissDreamNow();
-                    handler.postDelayed(() -> handleKey(code), 200L);
+                    handler.postDelayed(() -> dispatchConfiguredTarget(configuredTarget), 200L);
                 } else {
-                    handleKey(code);
+                    dispatchConfiguredTarget(configuredTarget);
                 }
             }
             return true;
@@ -362,33 +415,46 @@ public class KeyInterceptorService extends AccessibilityService {
         startActivity(intent);
     }
 
-    private void handleKey(int code) {
+    private String getCustomTargetForKey(int code) {
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", Context.MODE_PRIVATE);
-
-        // 1. YouTube button on remote: KEYCODE_BUTTON_3 (190)
+        if (code == KeyEvent.KEYCODE_VOICE_ASSIST
+                || code == KeyEvent.KEYCODE_ASSIST
+                || code == KeyEvent.KEYCODE_SEARCH) {
+            return sp.getString(RemoteActions.PREF_BTN_ASSISTANT, RemoteActions.DEFAULT_ASSISTANT_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_NOTIFICATION || code == KeyEvent.KEYCODE_SETTINGS) {
+            return sp.getString(RemoteActions.PREF_BTN_SETTINGS, RemoteActions.DEFAULT_SETTINGS_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_PROFILE_SWITCH) {
+            return sp.getString(RemoteActions.PREF_BTN_PROFILE, RemoteActions.DEFAULT_PROFILE_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_GUIDE) {
+            return sp.getString(RemoteActions.PREF_BTN_LIVETV, RemoteActions.DEFAULT_LIVETV_TARGET);
+        }
         if (code == KeyEvent.KEYCODE_BUTTON_3) {
-            RemoteActions.executeTarget(this, "com.google.android.youtube.tv");
+            return sp.getString(RemoteActions.PREF_BTN_APP1, RemoteActions.DEFAULT_APP1_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_4) {
+            return sp.getString(RemoteActions.PREF_BTN_APP2, RemoteActions.DEFAULT_APP2_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_9) {
+            return sp.getString(RemoteActions.PREF_BTN_APP3, RemoteActions.DEFAULT_APP3_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_10) {
+            return sp.getString(RemoteActions.PREF_BTN_APP4, RemoteActions.DEFAULT_APP4_TARGET);
+        }
+        return null;
+    }
+
+    private void dispatchConfiguredTarget(String target) {
+        if (target == null || target.isEmpty() || RemoteActions.ACTION_NONE.equals(target)
+                || RemoteActions.ACTION_SYSTEM_DEFAULT.equals(target)) {
             return;
         }
-
-        // 2. Settings button on remote: KEYCODE_NOTIFICATION (83) or KEYCODE_SETTINGS (176)
-        if (code == KeyEvent.KEYCODE_NOTIFICATION || code == KeyEvent.KEYCODE_SETTINGS) {
+        if (RemoteActions.ACTION_QUICK_SETTINGS.equals(target)) {
             openQuickSettingsFromRemote(true);
             return;
         }
-
-        // 3. Profile button on remote: KEYCODE_PROFILE_SWITCH (288)
-        if (code == KeyEvent.KEYCODE_PROFILE_SWITCH) {
-            String target = sp.getString("profile_target", RemoteActions.DEFAULT_PROFILE_TARGET);
-            RemoteActions.executeTarget(this, target);
-            return;
-        }
-
-        // 4. Live TV button on remote: KEYCODE_GUIDE (172)
-        if (code == KeyEvent.KEYCODE_GUIDE) {
-            String target = sp.getString("livetv_target", RemoteActions.DEFAULT_LIVETV_TARGET);
-            RemoteActions.executeTarget(this, target);
-            return;
-        }
+        RemoteActions.executeTarget(this, target);
     }
 }

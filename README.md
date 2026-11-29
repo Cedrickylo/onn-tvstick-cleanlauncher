@@ -27,15 +27,16 @@ Install everything over Wi-Fi in **one command** on **Windows, macOS, or Linux**
 ## Features
 
 ### Minimal, Fast Home Screen
-- **Zero ads & zero recommendations** — clean clock, greeting, date, transparent **Now Playing** media widget (album art, track title, artist, source app icon & name) tucked cleanly below Date & Time, top-right status pills (Wi-Fi, Screensaver, Settings), and a 5-slot **Favorites Bar** dock.
-- **12 curated 1080p nature wallpapers** from Wikimedia Commons that smoothly crossfade every 10 minutes (or cycle on demand from Home Settings / remote shortcut).
-- **Inline Favorites Bar Editor & Hold-OK App Menu** — hold `OK` on any app card to **Move / Add to Favorites**, **Open**, jump to **View in Play Store** (or **More Info** in Android TV App Settings for sideloaded apps), or **Uninstall** directly.
+- **Zero ads & zero recommendations** — clean clock, greeting, date, transparent **Now Playing** media widget (album art with soft drop shadow, track title, artist, source app icon & name) tucked cleanly below Date & Time with unclipped text & art shadows, top-right status pills (Wi-Fi, Screensaver, Settings), and a 5-slot **Favorites Bar** dock.
+- **Flexible Wallpapers & Solid Colors** — choose between **Nature Carousel** (12 curated 1080p nature wallpapers crossfading every 10 minutes), **Static Nature Wallpaper** (pick any single photo), **Custom Local Photo / Folder** (`/sdcard/Pictures/TVHome` or system file picker), or **Solid Color** (8 dark & OLED shades using zero wallpaper bitmap RAM).
+- **Inline Favorites Bar Editor, Hold-OK App Menu & Boost RAM** — hold `OK` on any app card to **Move / Add to Favorites**, **Open**, jump to **View in Play Store** (or **More Info** in Android TV App Settings for sideloaded apps), or **Uninstall** directly. Optional **Boost RAM** tile in All Apps frees background memory while keeping active/paused music players alive (toggleable in Home Settings).
 - **Adaptive single-ring focus highlight** — dark obsidian border with a crisp white outer edge on bright/white app banners (YouTube, Netflix, Play Store, YouTube Music) and crisp white border on dark banners (Apple TV, Disney+, Spotify, Prime Video), snapping cleanly with zero double-highlight artifacts.
-- **Built-in Auto Screensaver** — configurable Home idle timeout (`Off`, `1`, `2`, `5`, `10`, `15` minutes) with instant wake on any remote button without triggering background menus.
+- **Hardened Launcher & Custom Quick Settings Guard** — `KeyInterceptorService` actively intercepts unintended `launcherx` Home returns and stock Google TV Quick Settings popups (`DashboardHandler`), alongside Doze battery-optimization whitelisting and `RUN_IN_BACKGROUND ignore` on stock `launcherx`, while remaining 100% bootloop-safe.
+- **Built-in Auto Screensaver** — configurable Home idle timeout (`Off`, `1`, `2`, `5`, `10`, `15` minutes) with instant wake on any remote button and `D-Pad Down` quick access to Screensaver settings.
 
 ### Quick Settings Control Center & Material You Media Player
 - **Compact floating Control Center** (`Wi-Fi`, `Bluetooth`, `Sleep Timer`, `Screensaver`, `Audio Output`, `Home Settings`) plus quick header shortcuts for **Google TV Quick Settings** and **All Settings** with clean borderless highlight labels.
-- **Live Material You Media Player** — shows real-time album art, song/video title, artist, app badge, audio output pill, previous/play-pause/next transport buttons, and an animated squiggly progress bar for Spotify, YouTube Music, Plex, BitChord TV, and any Android MediaSession player. Can be shown/hidden or moved **Left of Quick Panel (Default)** or **Inside Quick Settings** between tiles and notifications.
+- **Live Material You Media Player (Standard & Compact Modes)** — shows real-time album art, song/video title, artist, app badge, audio output pill, previous/play-pause/next transport buttons (with reliable 3-tier `MediaController` / Media3 dispatch), and an animated squiggly progress bar for Spotify, YouTube Music, Plex, BitChord TV, and any Android MediaSession player. Can be shown/hidden, switched to **Compact Mode** in Home Settings, or moved **Left of Quick Panel (Default)** or **Inside Quick Settings** between tiles and notifications.
 - **Embedded TV Notifications & Unified Scrolling** — displays TV-relevant system, Play Store, and remote firmware alerts inside Quick Settings while filtering out Google Account sign-in noise; can be toggled ON/OFF in Home Settings, and when the Music Player is placed inside Quick Settings with Notifications enabled, the entire Quick Settings card scrolls smoothly as one container.
 - **Auto-scaled to system font size** — cleanly adapts across Small, Default, Large, and Largest (`1.3×`) Android TV display/font scales, with automatic horizontal marquee on focused truncated titles and active Media Player cards.
 
@@ -45,10 +46,11 @@ Install everything over Wi-Fi in **one command** on **Windows, macOS, or Linux**
 - **Sleep Timer:** Material Radio Buttons with `Off`, `15m`, `30m`, `45m`, `1h`, `1h 30m`, and `2h` presets.
 - **Audio Output:** Instant switching between **TV Speakers (HDMI)** and paired Bluetooth headphones/speakers with Material Radio Buttons.
 
-### Home Settings Drawer & Remote Button Remapping
-- Authentic Android TV right-side slide-over drawer with **Auto Screensaver** (Material Radio Buttons) and customizable **Profile** & **Live TV** remote buttons.
-- **16 built-in TV actions** separated clearly from **Installed Apps**, with dedicated vector icons for every action and real full-color launcher icons for every app:
-  - `Quick Settings`, `Google TV Panel`, `Wi-Fi Panel`, `Bluetooth Panel`, `Audio Output`, `Sleep Timer`, `Screensaver`, `Play / Pause Media`, `Next Track`, `Previous Track`, `Mute / Unmute Audio`, `Next Wallpaper`, `Accounts & Profiles`, `All TV Settings`, `Sleep TV (Standby)`, `Disabled (None)`, plus any installed TV app.
+### Home Settings Drawer & 9-Button Visual Remote Customizer
+- Authentic Android TV right-side slide-over drawer with **Auto Screensaver**, **Wallpaper & Background** (`Carousel`, `Static Nature`, `Solid Color`, `Local Photo`), **Show "Boost RAM" in Apps**, **Compact Music Player**, and the **Customize Remote Buttons** setup experience.
+- **Dual-Pane onn. Remote Setup UI:** Features a live interactive silhouette of the onn. remote on the left that highlights whichever button you focus on the right — supporting **Google Assistant**, **Settings (Gear)**, **Home (Long Press)**, **Profile**, **Live TV** (with real broadcast TV icon), and all **4 bottom App Shortcut buttons** (`YouTube`, `Netflix`, `Disney+`, `Paramount+`).
+- **17 built-in TV actions** separated clearly from **Installed Apps**, with dedicated vector icons for every action and real full-color launcher icons for every app:
+  - `Quick Settings`, `Google TV Panel`, `Wi-Fi Panel`, `Bluetooth Panel`, `Audio Output`, `Sleep Timer`, `Screensaver`, `Boost RAM`, `Play / Pause Media`, `Next Track`, `Previous Track`, `Mute / Unmute Audio`, `Next Wallpaper`, `Accounts & Profiles`, `All TV Settings`, `Sleep TV (Standby)`, `Disabled (None)`, plus `System Default` (where supported) or any installed TV app.
 
 ---
 
@@ -137,10 +139,12 @@ The script will automatically install TV Home, grant all required permissions, a
 | Remote Button | Behavior |
 |---|---|
 | **Home (Short press)** | Returns cleanly to TV Home (or wakes Ambient Mode without losing your place). |
-| **Home (Hold ~0.5s)** | Opens **Quick Settings + Material You Media Player** over any app. |
-| **Settings (Gear button)** | Toggles **Quick Settings + Material You Media Player** over any app. |
-| **Profile button** | Customizable in **Home Settings → Remote Buttons** (default: Accounts & Profiles). |
-| **Live TV / Guide button** | Customizable in **Home Settings → Remote Buttons** (default: YouTube Music). |
+| **Google Assistant button** | Customizable in **Home Settings → Customize Remote Buttons** (default: Google Assistant). |
+| **Home (Hold ~0.5s)** | Customizable in **Home Settings → Customize Remote Buttons** (default: Quick Settings). |
+| **Settings (Gear button)** | Customizable in **Home Settings → Customize Remote Buttons** (default: Quick Settings). |
+| **Profile button** | Customizable in **Home Settings → Customize Remote Buttons** (default: Accounts & Profiles). |
+| **Live TV / Guide button** | Customizable in **Home Settings → Customize Remote Buttons** (default: YouTube Music). |
+| **App Shortcut buttons (4×)** | All 4 dedicated streaming buttons (`YouTube`, `Netflix`, `Disney+`, `Paramount+`) are individually remappable. |
 | **OK (Hold on any Home tile)** | Opens app options (Move, Add/Remove from Favorites, App Info, Uninstall). |
 | **Back / D-Pad Left** | Steps smoothly back from inline Wi-Fi/Bluetooth details → sub-panel → Quick Settings → underlying app. |
 
@@ -204,7 +208,7 @@ onn-tvstick-cleanlauncher/
 ├── install.bat / install.sh          # Convenience launchers for Windows / macOS & Linux
 ├── restore.py                        # One-command revert back to stock Google TV
 ├── releases/
-│   └── tvhome-v2.4.1.apk             # Pre-built signed APK (no SDK required to install)
+│   └── tvhome-v2.5.apk               # Pre-built signed APK (no SDK required to install)
 ├── examples/
 │   └── onn-google-tv-xna/debloat.txt # Verified Android 14 bootloop-safe disable list
 ├── tools/

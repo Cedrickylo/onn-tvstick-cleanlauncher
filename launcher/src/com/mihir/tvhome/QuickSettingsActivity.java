@@ -49,6 +49,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -91,6 +92,7 @@ public class QuickSettingsActivity extends Activity {
     private NotificationsCardView notificationsCardView;
     private boolean prefShowNotifications = true;
     private boolean prefShowMusicPlayer = true;
+    private boolean prefCompactMusic = false;
     private String prefMusicPosition = MainActivity.QS_MUSIC_POS_LEFT;
     private FrameLayout slidePanelContainer;
     private TvScrollView slideScrollView;
@@ -1123,6 +1125,7 @@ public class QuickSettingsActivity extends Activity {
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
         prefShowNotifications = sp.getBoolean(MainActivity.PREF_QS_SHOW_NOTIFICATIONS, true);
         prefShowMusicPlayer = sp.getBoolean(MainActivity.PREF_QS_SHOW_MUSIC_PLAYER, true);
+        prefCompactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
         String rawPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
         prefMusicPosition = MainActivity.QS_MUSIC_POS_INSIDE.equals(rawPos)
                 ? MainActivity.QS_MUSIC_POS_INSIDE
@@ -1133,6 +1136,7 @@ public class QuickSettingsActivity extends Activity {
 
         if (mediaPlayerView != null) {
             mediaPlayerView.setEmbeddedInsideQuickSettings(musicInside);
+            mediaPlayerView.setCompactMode(prefCompactMusic);
             if (musicInside && inlineMediaContainer != null) {
                 if (mediaPlayerView.getParent() != inlineMediaContainer) {
                     if (mediaPlayerView.getParent() instanceof ViewGroup) {
@@ -4049,8 +4053,15 @@ public class QuickSettingsActivity extends Activity {
                 refreshBluetoothUi(false);
                 return;
             }
+            // Back inside nested wallpaper sub-pickers returns to Wallpaper menu
+            if ("home_settings_wallpaper_static".equals(currentActivePanel)
+                    || "home_settings_wallpaper_color".equals(currentActivePanel)) {
+                openHomeWallpaperPickerInDrawer();
+                return;
+            }
             // Back inside Home Settings sub-pickers smoothly returns to the Home Settings slide-over drawer!
             if ("home_settings_screensaver".equals(currentActivePanel)
+                    || "home_settings_wallpaper".equals(currentActivePanel)
                     || "home_settings_music_pos".equals(currentActivePanel)
                     || "home_settings_profile".equals(currentActivePanel)
                     || "home_settings_livetv".equals(currentActivePanel)) {
@@ -4136,25 +4147,42 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowAutoSs);
         focusableRows.add(rowAutoSs);
 
+        boolean showRamBoost = sp.getBoolean(MainActivity.PREF_SHOW_RAM_CLEANER, true);
+
         View rowWallpaper = createPanelRow(
-                R.drawable.ic_wallpaper,
-                "Next Nature Wallpaper",
-                "Press OK to cycle home screen wallpaper now",
+                R.drawable.ic_palette,
+                "Wallpaper & Background",
+                getWallpaperSummaryLabel(sp),
                 false,
                 () -> {
-                    Intent wallIntent = new Intent(this, MainActivity.class);
-                    wallIntent.setAction("com.mihir.tvhome.ACTION_NEXT_WALLPAPER");
-                    wallIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    startActivity(wallIntent);
-                    Toast.makeText(this, "Wallpaper changed", Toast.LENGTH_SHORT).show();
+                    lastHomeSettingsFocusedTag = "hs_wallpaper";
+                    openHomeWallpaperPickerInDrawer();
                 }
         );
         rowWallpaper.setTag("hs_wallpaper");
         slideContentLayout.addView(rowWallpaper);
         focusableRows.add(rowWallpaper);
 
+        View rowRamCleaner = createTogglePanelRow(
+                R.drawable.ic_ram_boost,
+                "Show \"Boost RAM\" in Apps",
+                showRamBoost ? "Quickly close background apps to free RAM" : "Hidden from All Apps grid",
+                showRamBoost,
+                () -> {
+                    lastHomeSettingsFocusedTag = "hs_ram_boost";
+                    sp.edit().putBoolean(MainActivity.PREF_SHOW_RAM_CLEANER, !showRamBoost).apply();
+                    notifyMainActivityPrefsChanged();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowRamCleaner.setTag("hs_ram_boost");
+        slideContentLayout.addView(rowRamCleaner);
+        focusableRows.add(rowRamCleaner);
+
         boolean showNotifs = sp.getBoolean(MainActivity.PREF_QS_SHOW_NOTIFICATIONS, true);
         boolean showMusic = sp.getBoolean(MainActivity.PREF_QS_SHOW_MUSIC_PLAYER, true);
+        boolean compactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
         String musicPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
 
         addPanelSectionHeader("QUICK SETTINGS PANEL");
@@ -4209,7 +4237,38 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowMusicPos);
         focusableRows.add(rowMusicPos);
 
+        View rowCompactMusic = createTogglePanelRow(
+                R.drawable.ic_music_note,
+                "Compact Music Player",
+                compactMusic ? "Sleek single-row player controls" : "Full-size Material You card",
+                compactMusic,
+                () -> {
+                    lastHomeSettingsFocusedTag = "qs_music_compact";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, !compactMusic).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowCompactMusic.setTag("qs_music_compact");
+        slideContentLayout.addView(rowCompactMusic);
+        focusableRows.add(rowCompactMusic);
+
         addPanelSectionHeader("REMOTE BUTTONS");
+        View rowRemoteVisual = createPanelRow(
+                R.drawable.ic_live_tv,
+                "Customize Remote Buttons",
+                "Assistant, Settings, Home Hold, Live TV & 4 App buttons",
+                false,
+                () -> {
+                    lastHomeSettingsFocusedTag = "hs_remote_setup";
+                    showRemoteButtonsSetupOverlay();
+                }
+        );
+        rowRemoteVisual.setTag("hs_remote_setup");
+        slideContentLayout.addView(rowRemoteVisual);
+        focusableRows.add(rowRemoteVisual);
+
         View rowProfile = createPanelRow(
                 R.drawable.ic_profile,
                 "Profile Button Action",
@@ -4226,7 +4285,7 @@ public class QuickSettingsActivity extends Activity {
         focusableRows.add(rowProfile);
 
         View rowLiveTv = createPanelRow(
-                R.drawable.ic_dpad,
+                R.drawable.ic_live_tv,
                 "Live TV Button Action",
                 RemoteActions.getDisplayLabel(this, liveTarget),
                 false,
@@ -4249,6 +4308,506 @@ public class QuickSettingsActivity extends Activity {
             }
         }
         return !focusableRows.isEmpty() ? focusableRows.get(0) : null;
+    }
+
+    private void notifyMainActivityPrefsChanged() {
+        Intent refreshIntent = new Intent(this, MainActivity.class);
+        refreshIntent.setAction("com.mihir.tvhome.ACTION_REFRESH_PREFS");
+        refreshIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(refreshIntent);
+    }
+
+    private String getWallpaperSummaryLabel(SharedPreferences sp) {
+        String mode = sp.getString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CAROUSEL);
+        if (MainActivity.WALL_MODE_SOLID.equals(mode)) {
+            int col = sp.getInt(MainActivity.PREF_WALLPAPER_SOLID_COLOR, MainActivity.DEFAULT_WALLPAPER_SOLID_COLOR);
+            return "Solid Color (" + getSolidColorName(col) + ")";
+        }
+        if (MainActivity.WALL_MODE_STATIC.equals(mode)) {
+            String name = sp.getString(MainActivity.PREF_WALLPAPER_STATIC_NAME, "01.jpg");
+            return "Static Wallpaper (" + name.replace(".jpg", "") + ")";
+        }
+        if (MainActivity.WALL_MODE_CUSTOM.equals(mode)) {
+            return "Custom Local Photo / Folder";
+        }
+        return "Nature Carousel (Every 10m)";
+    }
+
+    private static final int[][] SOLID_WALLPAPER_PALETTE = {
+            {0xFF000000},
+            {0xFF0E131D},
+            {0xFF0B1628},
+            {0xFF0B1D17},
+            {0xFF1A1918},
+            {0xFF1B1124},
+            {0xFF131736},
+            {0xFF1E2229}
+    };
+
+    private static final String[] SOLID_WALLPAPER_NAMES = {
+            "Pitch Black (OLED)",
+            "Midnight Slate",
+            "Deep Navy",
+            "Forest Night",
+            "Warm Charcoal",
+            "Deep Plum",
+            "Royal Indigo",
+            "Matte Graphite"
+    };
+
+    private String getSolidColorName(int color) {
+        for (int i = 0; i < SOLID_WALLPAPER_PALETTE.length; i++) {
+            if (SOLID_WALLPAPER_PALETTE[i][0] == color) return SOLID_WALLPAPER_NAMES[i];
+        }
+        return "Custom";
+    }
+
+    private void openHomeWallpaperPickerInDrawer() {
+        currentActivePanel = "home_settings_wallpaper";
+        slideContentLayout.removeAllViews();
+        slideScrollView.scrollTo(0, 0);
+
+        TextView head = text(17, "sans-serif-bold", Color.WHITE);
+        head.setText("Wallpaper & Background");
+        head.setIncludeFontPadding(false);
+        slideContentLayout.addView(head, llp(-1, -2, dp(2), dp(2), 0, 0));
+
+        TextView sub = text(10.5f, "sans-serif", 0xFF9AA0A6);
+        sub.setText("Choose carousel, static photo, custom image, or solid color • Press BACK");
+        sub.setIncludeFontPadding(false);
+        slideContentLayout.addView(sub, llp(-1, -2, dp(2), dp(3), 0, dp(10)));
+
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        String mode = sp.getString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CAROUSEL);
+
+        List<View> rows = new ArrayList<>();
+        View selected = null;
+
+        View rowCarousel = createRadioPanelRow(
+                R.drawable.ic_wallpaper,
+                "Nature Carousel (Default)",
+                "Rotates 12 curated 1080p wallpapers every 10 minutes",
+                MainActivity.WALL_MODE_CAROUSEL.equals(mode),
+                () -> {
+                    sp.edit().putString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CAROUSEL).apply();
+                    notifyMainActivityPrefsChanged();
+                    Toast.makeText(this, "Wallpaper: Nature Carousel", Toast.LENGTH_SHORT).show();
+                    openHomeWallpaperPickerInDrawer();
+                }
+        );
+        slideContentLayout.addView(rowCarousel);
+        rows.add(rowCarousel);
+        if (MainActivity.WALL_MODE_CAROUSEL.equals(mode)) selected = rowCarousel;
+
+        View rowNextNow = createPanelRow(
+                R.drawable.ic_refresh,
+                "Next Wallpaper Now",
+                "Skip immediately to the next wallpaper image",
+                false,
+                () -> {
+                    if (!MainActivity.WALL_MODE_CAROUSEL.equals(sp.getString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CAROUSEL))
+                            && !MainActivity.WALL_MODE_CUSTOM.equals(sp.getString(MainActivity.PREF_WALLPAPER_MODE, ""))) {
+                        sp.edit().putString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CAROUSEL).apply();
+                    }
+                    Intent wallIntent = new Intent(this, MainActivity.class);
+                    wallIntent.setAction("com.mihir.tvhome.ACTION_NEXT_WALLPAPER");
+                    wallIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(wallIntent);
+                    Toast.makeText(this, "Wallpaper changed", Toast.LENGTH_SHORT).show();
+                }
+        );
+        slideContentLayout.addView(rowNextNow);
+        rows.add(rowNextNow);
+
+        View rowStatic = createRadioPanelRow(
+                R.drawable.ic_wallpaper,
+                "Static Nature Wallpaper",
+                MainActivity.WALL_MODE_STATIC.equals(mode)
+                        ? ("Fixed: " + sp.getString(MainActivity.PREF_WALLPAPER_STATIC_NAME, "01.jpg"))
+                        : "Pick a single fixed photo (disables rotation)",
+                MainActivity.WALL_MODE_STATIC.equals(mode),
+                this::openStaticWallpaperPickerInDrawer
+        );
+        slideContentLayout.addView(rowStatic);
+        rows.add(rowStatic);
+        if (MainActivity.WALL_MODE_STATIC.equals(mode)) selected = rowStatic;
+
+        View rowSolid = createRadioPanelRow(
+                R.drawable.ic_palette,
+                "Solid Color Background",
+                MainActivity.WALL_MODE_SOLID.equals(mode)
+                        ? ("Color: " + getSolidColorName(sp.getInt(MainActivity.PREF_WALLPAPER_SOLID_COLOR, MainActivity.DEFAULT_WALLPAPER_SOLID_COLOR)))
+                        : "Clean solid dark background (zero wallpaper RAM)",
+                MainActivity.WALL_MODE_SOLID.equals(mode),
+                this::openSolidColorPickerInDrawer
+        );
+        slideContentLayout.addView(rowSolid);
+        rows.add(rowSolid);
+        if (MainActivity.WALL_MODE_SOLID.equals(mode)) selected = rowSolid;
+
+        addPanelSectionHeader("CUSTOM LOCAL SOURCE");
+        View rowPickPhoto = createPanelRow(
+                R.drawable.ic_add,
+                "Choose Custom Image File",
+                "Open Android TV file picker for a photo on USB/storage",
+                false,
+                () -> {
+                    Intent pickIntent = new Intent(this, MainActivity.class);
+                    pickIntent.setAction("com.mihir.tvhome.ACTION_PICK_WALLPAPER_FILE");
+                    pickIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(pickIntent);
+                    dismissAndFinish();
+                }
+        );
+        slideContentLayout.addView(rowPickPhoto);
+        rows.add(rowPickPhoto);
+
+        View rowFolder = createRadioPanelRow(
+                R.drawable.ic_wallpaper,
+                "Use /Pictures/TVHome Folder",
+                "Automatically load images placed in /sdcard/Pictures/TVHome",
+                MainActivity.WALL_MODE_CUSTOM.equals(mode) && sp.getString(MainActivity.PREF_WALLPAPER_CUSTOM_PATH, "").isEmpty(),
+                () -> {
+                    sp.edit()
+                            .putString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CUSTOM)
+                            .remove(MainActivity.PREF_WALLPAPER_CUSTOM_PATH)
+                            .apply();
+                    notifyMainActivityPrefsChanged();
+                    Toast.makeText(this, "Using /sdcard/Pictures/TVHome", Toast.LENGTH_SHORT).show();
+                    openHomeWallpaperPickerInDrawer();
+                }
+        );
+        slideContentLayout.addView(rowFolder);
+        rows.add(rowFolder);
+
+        chainFocusableRows(rows);
+        View initial = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);
+        if (initial != null) initial.post(initial::requestFocus);
+    }
+
+    private void openStaticWallpaperPickerInDrawer() {
+        currentActivePanel = "home_settings_wallpaper_static";
+        slideContentLayout.removeAllViews();
+        slideScrollView.scrollTo(0, 0);
+
+        TextView head = text(17, "sans-serif-bold", Color.WHITE);
+        head.setText("Static Wallpaper");
+        head.setIncludeFontPadding(false);
+        slideContentLayout.addView(head, llp(-1, -2, dp(2), dp(2), 0, 0));
+
+        TextView sub = text(10.5f, "sans-serif", 0xFF9AA0A6);
+        sub.setText("Pick one fixed wallpaper without auto-rotation • Press BACK");
+        sub.setIncludeFontPadding(false);
+        slideContentLayout.addView(sub, llp(-1, -2, dp(2), dp(3), 0, dp(10)));
+
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        String current = sp.getString(MainActivity.PREF_WALLPAPER_STATIC_NAME, "01.jpg");
+        String[] list = null;
+        try { list = getAssets().list("wallpapers"); } catch (Exception ignored) {}
+        if (list == null || list.length == 0) list = new String[]{"01.jpg"};
+
+        List<View> rows = new ArrayList<>();
+        View selected = null;
+        for (int i = 0; i < list.length; i++) {
+            final String fname = list[i];
+            boolean isSel = fname.equals(current)
+                    && MainActivity.WALL_MODE_STATIC.equals(sp.getString(MainActivity.PREF_WALLPAPER_MODE, ""));
+            String label = "Nature Wallpaper #" + (i + 1);
+            View row = createRadioPanelRow(R.drawable.ic_wallpaper, label, fname, isSel, () -> {
+                sp.edit()
+                        .putString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_STATIC)
+                        .putString(MainActivity.PREF_WALLPAPER_STATIC_NAME, fname)
+                        .apply();
+                notifyMainActivityPrefsChanged();
+                Toast.makeText(this, "Static Wallpaper: " + label, Toast.LENGTH_SHORT).show();
+                openHomeWallpaperPickerInDrawer();
+            });
+            slideContentLayout.addView(row);
+            rows.add(row);
+            if (isSel) selected = row;
+        }
+        chainFocusableRows(rows);
+        View initial = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);
+        if (initial != null) initial.post(initial::requestFocus);
+    }
+
+    private void openSolidColorPickerInDrawer() {
+        currentActivePanel = "home_settings_wallpaper_color";
+        slideContentLayout.removeAllViews();
+        slideScrollView.scrollTo(0, 0);
+
+        TextView head = text(17, "sans-serif-bold", Color.WHITE);
+        head.setText("Solid Color Background");
+        head.setIncludeFontPadding(false);
+        slideContentLayout.addView(head, llp(-1, -2, dp(2), dp(2), 0, 0));
+
+        TextView sub = text(10.5f, "sans-serif", 0xFF9AA0A6);
+        sub.setText("Disables wallpaper photos completely to save RAM • Press BACK");
+        sub.setIncludeFontPadding(false);
+        slideContentLayout.addView(sub, llp(-1, -2, dp(2), dp(3), 0, dp(10)));
+
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        int currentColor = sp.getInt(MainActivity.PREF_WALLPAPER_SOLID_COLOR, MainActivity.DEFAULT_WALLPAPER_SOLID_COLOR);
+        boolean isSolidActive = MainActivity.WALL_MODE_SOLID.equals(sp.getString(MainActivity.PREF_WALLPAPER_MODE, ""));
+
+        List<View> rows = new ArrayList<>();
+        View selected = null;
+        for (int i = 0; i < SOLID_WALLPAPER_PALETTE.length; i++) {
+            final int colorVal = SOLID_WALLPAPER_PALETTE[i][0];
+            final String colorName = SOLID_WALLPAPER_NAMES[i];
+            boolean isSel = isSolidActive && colorVal == currentColor;
+
+            GradientDrawable swatch = new GradientDrawable();
+            swatch.setShape(GradientDrawable.OVAL);
+            swatch.setColor(colorVal);
+            swatch.setStroke(dp(2), 0x88FFFFFF);
+            swatch.setSize(dp(22), dp(22));
+
+            View row = createRadioPanelRowWithDrawable(swatch, colorName, String.format("#%06X", (0xFFFFFF & colorVal)), isSel, () -> {
+                sp.edit()
+                        .putString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_SOLID)
+                        .putInt(MainActivity.PREF_WALLPAPER_SOLID_COLOR, colorVal)
+                        .apply();
+                notifyMainActivityPrefsChanged();
+                Toast.makeText(this, "Background: " + colorName, Toast.LENGTH_SHORT).show();
+                openHomeWallpaperPickerInDrawer();
+            });
+            slideContentLayout.addView(row);
+            rows.add(row);
+            if (isSel) selected = row;
+        }
+        chainFocusableRows(rows);
+        View initial = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);
+        if (initial != null) initial.post(initial::requestFocus);
+    }
+
+    /**
+     * Opens a Google TV style Dual-Pane Remote Buttons Customizer:
+     * - Left pane displays the onn. Google TV remote graphic highlighting the focused button
+     * - Right pane lists all 9 remappable buttons (Assistant, Settings, Home Long-Press,
+     *   Profile, Live TV, and the 4 bottom App Shortcut buttons) and switches inline to
+     *   each button's action/app radio picker.
+     */
+    private void showRemoteButtonsSetupOverlay() {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+        Window win = dlg.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawableResource(android.R.color.transparent);
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+
+        final String[] lastSelectedTag = {null};
+        final boolean[] inActionPicker = {false};
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setBackgroundColor(0xD80A0D12);
+        backdrop.setClickable(true);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setPadding(dp(18), dp(18), dp(18), dp(18));
+        card.setClickable(true);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(dp(22));
+        cardBg.setColor(0xF5191D24);
+        cardBg.setStroke(dp(1), 0x33FFFFFF);
+        card.setBackground(cardBg);
+
+        // Left Pane: Interactive onn. Google TV Remote Glyph
+        LinearLayout leftPane = new LinearLayout(this);
+        leftPane.setOrientation(LinearLayout.VERTICAL);
+        leftPane.setGravity(Gravity.CENTER);
+        leftPane.setPadding(dp(8), dp(8), dp(14), dp(8));
+
+        final OnnRemoteGlyphView remoteGlyph = new OnnRemoteGlyphView(this);
+        leftPane.addView(remoteGlyph, new LinearLayout.LayoutParams(sdpW(195), sdpH(385)));
+        card.addView(leftPane, new LinearLayout.LayoutParams(-2, -1));
+
+        // Vertical Divider
+        View vDiv = new View(this);
+        vDiv.setBackgroundColor(0x22FFFFFF);
+        card.addView(vDiv, llp(dp(1), -1, dp(4), dp(6), dp(16), dp(6)));
+
+        // Right Pane: Header + Scrollable Button List OR Action Picker
+        LinearLayout rightPane = new LinearLayout(this);
+        rightPane.setOrientation(LinearLayout.VERTICAL);
+        rightPane.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+
+        final TextView rightTitle = text(17, "sans-serif-bold", Color.WHITE);
+        rightTitle.setIncludeFontPadding(false);
+        rightPane.addView(rightTitle, llp(-1, -2, dp(2), dp(2), 0, 0));
+
+        final TextView rightSub = text(10.5f, "sans-serif", 0xFF9AA0A6);
+        rightSub.setIncludeFontPadding(false);
+        rightPane.addView(rightSub, llp(-1, -2, dp(2), dp(3), 0, dp(10)));
+
+        final TvScrollView rightScroll = new TvScrollView(this);
+        rightScroll.setVerticalScrollBarEnabled(false);
+        rightScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        final LinearLayout rightList = new LinearLayout(this);
+        rightList.setOrientation(LinearLayout.VERTICAL);
+        rightScroll.addView(rightList, new FrameLayout.LayoutParams(-1, -2));
+        rightPane.addView(rightScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        card.addView(rightPane);
+        backdrop.addView(card, new FrameLayout.LayoutParams(sdpW(720), sdpH(430), Gravity.CENTER));
+        dlg.setContentView(backdrop, new ViewGroup.LayoutParams(-1, -1));
+
+        // Watch focus movement inside rightList so the left remote graphic glows immediately
+        backdrop.getViewTreeObserver().addOnGlobalFocusChangeListener((oldF, newF) -> {
+            if (!inActionPicker[0] && newF != null && newF.getTag() instanceof String[]) {
+                String[] info = (String[]) newF.getTag();
+                remoteGlyph.setHighlightedButton(info[0], info[1]);
+            }
+        });
+
+        final Runnable[] renderButtonListRef = new Runnable[1];
+
+        class ButtonDef {
+            final String btnId, label, prefKey, defTarget, defaultHint;
+            final int iconRes;
+            final boolean allowSysDefault;
+            ButtonDef(String btnId, int iconRes, String label, String prefKey, String defTarget, boolean allowSysDefault, String defaultHint) {
+                this.btnId = btnId;
+                this.iconRes = iconRes;
+                this.label = label;
+                this.prefKey = prefKey;
+                this.defTarget = defTarget;
+                this.allowSysDefault = allowSysDefault;
+                this.defaultHint = defaultHint;
+            }
+        }
+
+        final ButtonDef[] defs = {
+                new ButtonDef(OnnRemoteGlyphView.BTN_ASSISTANT, R.drawable.ic_assistant, "Google Assistant Button",
+                        RemoteActions.PREF_BTN_ASSISTANT, RemoteActions.DEFAULT_ASSISTANT_TARGET, true, "Google Assistant"),
+                new ButtonDef(OnnRemoteGlyphView.BTN_SETTINGS, R.drawable.ic_settings, "Settings Button (Gear)",
+                        RemoteActions.PREF_BTN_SETTINGS, RemoteActions.DEFAULT_SETTINGS_TARGET, false, null),
+                new ButtonDef(OnnRemoteGlyphView.BTN_HOME_LONG, R.drawable.ic_home_glyph, "Home Button (Long Press)",
+                        RemoteActions.PREF_BTN_HOME_LONG, RemoteActions.DEFAULT_HOME_LONG_TARGET, false, null),
+                new ButtonDef(OnnRemoteGlyphView.BTN_PROFILE, R.drawable.ic_profile, "Profile Button",
+                        RemoteActions.PREF_BTN_PROFILE, RemoteActions.DEFAULT_PROFILE_TARGET, false, null),
+                new ButtonDef(OnnRemoteGlyphView.BTN_LIVE_TV, R.drawable.ic_live_tv, "Live TV Button",
+                        RemoteActions.PREF_BTN_LIVETV, RemoteActions.DEFAULT_LIVETV_TARGET, false, null),
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_1, R.drawable.ic_apps_shortcut, "App Shortcut 1 (YouTube)",
+                        RemoteActions.PREF_BTN_APP1, RemoteActions.DEFAULT_APP1_TARGET, true, "YouTube"),
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_2, R.drawable.ic_apps_shortcut, "App Shortcut 2 (Netflix)",
+                        RemoteActions.PREF_BTN_APP2, RemoteActions.DEFAULT_APP2_TARGET, true, "Netflix"),
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_3, R.drawable.ic_apps_shortcut, "App Shortcut 3 (Disney+)",
+                        RemoteActions.PREF_BTN_APP3, RemoteActions.DEFAULT_APP3_TARGET, true, "Disney+"),
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_4, R.drawable.ic_apps_shortcut, "App Shortcut 4 (Paramount+)",
+                        RemoteActions.PREF_BTN_APP4, RemoteActions.DEFAULT_APP4_TARGET, true, "Paramount+")
+        };
+
+        final java.util.function.Consumer<ButtonDef> openPickerForButton = def -> {
+            inActionPicker[0] = true;
+            lastSelectedTag[0] = def.btnId;
+            remoteGlyph.setHighlightedButton(def.btnId, def.label);
+            rightTitle.setText(def.label);
+            rightSub.setText("Choose action or app • Press BACK to return to buttons");
+            rightList.removeAllViews();
+            rightScroll.scrollTo(0, 0);
+
+            SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+            String current = sp.getString(def.prefKey, def.defTarget);
+            List<View> rows = new ArrayList<>();
+            View selected = null;
+
+            List<RemoteActions.ActionItem> actions = RemoteActions.getBuiltInActions(def.allowSysDefault, def.defaultHint);
+            TextView actHdr = text(10, "sans-serif-bold", 0xFF8AB4F8);
+            actHdr.setText("ACTIONS");
+            actHdr.setLetterSpacing(0.14f);
+            rightList.addView(actHdr, llp(-1, -2, dp(4), dp(4), 0, dp(4)));
+
+            for (final RemoteActions.ActionItem item : actions) {
+                boolean isSel = item.id.equals(current);
+                View r = createRadioPanelRow(item.iconRes, item.label, item.subtitle, isSel, () -> {
+                    sp.edit().putString(def.prefKey, item.id).apply();
+                    Toast.makeText(this, def.label + " → " + item.label, Toast.LENGTH_SHORT).show();
+                    renderButtonListRef[0].run();
+                });
+                rightList.addView(r);
+                rows.add(r);
+                if (isSel) selected = r;
+            }
+
+            List<RemoteActions.ActionItem> apps = RemoteActions.getSelectableApps(this);
+            if (!apps.isEmpty()) {
+                TextView appHdr = text(10, "sans-serif-bold", 0xFF8AB4F8);
+                appHdr.setText("INSTALLED APPS");
+                appHdr.setLetterSpacing(0.14f);
+                rightList.addView(appHdr, llp(-1, -2, dp(4), dp(12), 0, dp(4)));
+
+                for (final RemoteActions.ActionItem item : apps) {
+                    boolean isSel = item.id.equals(current);
+                    View r = createRadioPanelRowWithDrawable(item.appIcon, item.label, item.subtitle, isSel, () -> {
+                        sp.edit().putString(def.prefKey, item.id).apply();
+                        Toast.makeText(this, def.label + " → " + item.label, Toast.LENGTH_SHORT).show();
+                        renderButtonListRef[0].run();
+                    });
+                    rightList.addView(r);
+                    rows.add(r);
+                    if (isSel) selected = r;
+                }
+            }
+
+            chainFocusableRows(rows);
+            View init = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);
+            if (init != null) init.post(init::requestFocus);
+        };
+
+        renderButtonListRef[0] = () -> {
+            inActionPicker[0] = false;
+            rightTitle.setText("Customize Remote Buttons");
+            rightSub.setText("Highlight any button on the remote to remap its action");
+            rightList.removeAllViews();
+            rightScroll.scrollTo(0, 0);
+
+            SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+            List<View> rows = new ArrayList<>();
+            View restoreFocus = null;
+            for (final ButtonDef def : defs) {
+                String cur = sp.getString(def.prefKey, def.defTarget);
+                String curLabel = RemoteActions.getDisplayLabel(this, cur);
+                View r = createPanelRow(def.iconRes, def.label, curLabel, false, () -> openPickerForButton.accept(def));
+                r.setTag(new String[]{def.btnId, def.label});
+                rightList.addView(r);
+                rows.add(r);
+                if (def.btnId.equals(lastSelectedTag[0])) {
+                    restoreFocus = r;
+                }
+            }
+            chainFocusableRows(rows);
+            View init = restoreFocus != null ? restoreFocus : (!rows.isEmpty() ? rows.get(0) : null);
+            if (init != null) {
+                String[] info = (String[]) init.getTag();
+                remoteGlyph.setHighlightedButton(info[0], info[1]);
+                init.post(init::requestFocus);
+            }
+        };
+
+        dlg.setOnKeyListener((d, keyCode, event) -> {
+            if ((keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE)
+                    && event.getAction() == KeyEvent.ACTION_UP) {
+                if (inActionPicker[0]) {
+                    renderButtonListRef[0].run();
+                } else {
+                    dlg.dismiss();
+                }
+                return true;
+            }
+            return false;
+        });
+
+        dlg.setOnDismissListener(d -> {
+            if ("home_settings".equals(currentActivePanel)) {
+                View restore = refreshHomeSettingsUi(false);
+                if (restore != null) restore.post(restore::requestFocus);
+            }
+        });
+
+        renderButtonListRef[0].run();
+        dlg.show();
     }
 
     private void openHomeMusicPositionPickerInDrawer() {

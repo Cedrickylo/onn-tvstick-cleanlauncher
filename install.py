@@ -45,6 +45,8 @@ REQUIRED_PERMISSIONS = [
     "android.permission.WRITE_SECURE_SETTINGS",
     "android.permission.BLUETOOTH_CONNECT",
     "android.permission.BLUETOOTH_SCAN",
+    "android.permission.KILL_BACKGROUND_PROCESSES",
+    "android.permission.READ_MEDIA_IMAGES",
 ]
 
 SAFE_DEFAULT_DEBLOAT = [
@@ -386,6 +388,9 @@ def main():
     # Set default HOME role cleanly WITHOUT disabling launcherx or setupwraith (bootloop-safe!)
     sh(dev, f"cmd package set-home-activity {HOME_COMPONENT}")
     sh(dev, f"cmd role add-role-holder android.app.role.HOME {LAUNCHER_PKG}")
+    # Keep TV Home exempt from Doze/App Standby & throttle stock launcherx background execution
+    sh(dev, f"dumpsys deviceidle whitelist +{LAUNCHER_PKG}")
+    sh(dev, "cmd appops set com.google.android.apps.tv.launcherx RUN_IN_BACKGROUND ignore")
 
     # Enable Accessibility (remote key remapping + stock home redirection) and Notification Listener (media + TV alerts)
     # CRITICAL: Never run 'am force-stop com.mihir.tvhome' after enabling Accessibility!

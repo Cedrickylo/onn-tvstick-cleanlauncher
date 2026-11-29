@@ -14,6 +14,7 @@ import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -23,8 +24,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
@@ -85,9 +88,13 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private GradientDrawable cardBorderDrawable;
     private LinearLayout contentCol;
     private LinearLayout topRow;
+    private LinearLayout midRow;
+    private LinearLayout metaCol;
+    private LinearLayout transportRow;
+    private LinearLayout progressCol;
     private LinearLayout timeRow;
     private LinearLayout idleHeader;
-    private boolean compactMode = true;
+    private boolean compactMode = false;
 
     // Top bar chips
     private LinearLayout appChip;
@@ -346,13 +353,13 @@ public class MaterialMediaPlayerView extends FrameLayout {
         activeContainer.setClipToPadding(false);
 
         // Middle Row: Track Title + Artist on Left, Material You Morphing Play/Pause FAB on Right
-        LinearLayout midRow = new LinearLayout(ctx);
+        midRow = new LinearLayout(ctx);
         midRow.setOrientation(LinearLayout.HORIZONTAL);
         midRow.setGravity(Gravity.CENTER_VERTICAL);
         midRow.setClipChildren(false);
         midRow.setClipToPadding(false);
 
-        LinearLayout metaCol = new LinearLayout(ctx);
+        metaCol = new LinearLayout(ctx);
         metaCol.setOrientation(LinearLayout.VERTICAL);
         metaCol.setClipChildren(true);
         metaCol.setClipToPadding(true);
@@ -407,7 +414,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         activeContainer.addView(midRow, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // Bottom Transport Row: [ Prev ]  [ Squiggly Progress + Timestamps ]  [ Next ]
-        LinearLayout transportRow = new LinearLayout(ctx);
+        transportRow = new LinearLayout(ctx);
         transportRow.setOrientation(LinearLayout.HORIZONTAL);
         transportRow.setGravity(Gravity.CENTER_VERTICAL);
         transportRow.setClipChildren(false);
@@ -420,7 +427,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         prevIcon = (ImageView) prevBtn.getChildAt(0);
         transportRow.addView(prevBtn, new LinearLayout.LayoutParams(tBtnSz, tBtnSz));
 
-        LinearLayout progressCol = new LinearLayout(ctx);
+        progressCol = new LinearLayout(ctx);
         progressCol.setOrientation(LinearLayout.VERTICAL);
         progressCol.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -726,6 +733,137 @@ public class MaterialMediaPlayerView extends FrameLayout {
         }
     }
 
+    public void setCompactMode(boolean compact) {
+        if (this.compactMode == compact && midRow != null) return;
+        this.compactMode = compact;
+        applyCompactModeLayout();
+    }
+
+    private void applyCompactModeLayout() {
+        if (contentCol == null || midRow == null || transportRow == null || idleHeader == null || idleContainer == null) {
+            return;
+        }
+        if (compactMode) {
+            contentCol.setPadding(dp(11), dp(7), dp(11), dp(7));
+            if (topRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) topRow.getLayoutParams();
+                tlp.bottomMargin = dp(3);
+                topRow.setLayoutParams(tlp);
+            }
+
+            // Reparent Prev / Play-Pause / Next inline onto midRow for compact bar
+            detatchFromParent(prevBtn);
+            detatchFromParent(playPauseFab);
+            detatchFromParent(nextBtn);
+
+            int smBtn = dp(28);
+            int smFab = dp(34);
+            if (metaCol.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) metaCol.getLayoutParams();
+                mlp.rightMargin = dp(8);
+                metaCol.setLayoutParams(mlp);
+            }
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(smBtn, smBtn);
+            pLp.rightMargin = dp(5);
+            midRow.addView(prevBtn, pLp);
+
+            LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(smFab, smFab);
+            fLp.rightMargin = dp(5);
+            midRow.addView(playPauseFab, fLp);
+            playFabBg.setCornerRadius(smFab / 2f);
+
+            midRow.addView(nextBtn, new LinearLayout.LayoutParams(smBtn, smBtn));
+
+            if (timeRow != null) timeRow.setVisibility(View.GONE);
+            if (squigglyProgress != null && squigglyProgress.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) squigglyProgress.getLayoutParams();
+                slp.height = dp(8);
+                squigglyProgress.setLayoutParams(slp);
+            }
+            if (progressCol != null && progressCol.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams pclp = (LinearLayout.LayoutParams) progressCol.getLayoutParams();
+                pclp.leftMargin = 0;
+                pclp.rightMargin = 0;
+                progressCol.setLayoutParams(pclp);
+            }
+            if (transportRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams trlp = (LinearLayout.LayoutParams) transportRow.getLayoutParams();
+                trlp.topMargin = dp(2);
+                transportRow.setLayoutParams(trlp);
+            }
+
+            // Idle single-row bar
+            if (idleSubView != null) idleSubView.setVisibility(View.GONE);
+            detatchFromParent(idleOpenBtn);
+            idleOpenBtn.setPadding(dp(11), dp(6), dp(11), dp(6));
+            idleHeader.addView(idleOpenBtn, new LinearLayout.LayoutParams(-2, -2));
+            if (idleHeader.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams ihlp = (LinearLayout.LayoutParams) idleHeader.getLayoutParams();
+                ihlp.bottomMargin = 0;
+                idleHeader.setLayoutParams(ihlp);
+            }
+        } else {
+            contentCol.setPadding(dp(14), dp(10), dp(14), dp(10));
+            if (topRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams tlp = (LinearLayout.LayoutParams) topRow.getLayoutParams();
+                tlp.bottomMargin = sdpH(5);
+                topRow.setLayoutParams(tlp);
+            }
+
+            detatchFromParent(prevBtn);
+            detatchFromParent(playPauseFab);
+            detatchFromParent(nextBtn);
+            detatchFromParent(progressCol);
+
+            int fabSz = dp(44);
+            int tBtnSz = dp(32);
+            if (metaCol.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) metaCol.getLayoutParams();
+                mlp.rightMargin = dp(12);
+                metaCol.setLayoutParams(mlp);
+            }
+            midRow.addView(playPauseFab, new LinearLayout.LayoutParams(fabSz, fabSz));
+            playFabBg.setCornerRadius(fabSz / 2f);
+
+            transportRow.addView(prevBtn, new LinearLayout.LayoutParams(tBtnSz, tBtnSz));
+            LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(0, -2, 1f);
+            pclp.setMargins(dp(8), 0, dp(8), 0);
+            transportRow.addView(progressCol, pclp);
+            transportRow.addView(nextBtn, new LinearLayout.LayoutParams(tBtnSz, tBtnSz));
+
+            if (timeRow != null) timeRow.setVisibility(View.VISIBLE);
+            if (squigglyProgress != null && squigglyProgress.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) squigglyProgress.getLayoutParams();
+                slp.height = dp(16);
+                squigglyProgress.setLayoutParams(slp);
+            }
+            if (transportRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams trlp = (LinearLayout.LayoutParams) transportRow.getLayoutParams();
+                trlp.topMargin = dp(4);
+                transportRow.setLayoutParams(trlp);
+            }
+
+            // Standard idle card
+            if (idleSubView != null) idleSubView.setVisibility(View.VISIBLE);
+            detatchFromParent(idleOpenBtn);
+            idleOpenBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+            idleContainer.addView(idleOpenBtn, new LinearLayout.LayoutParams(-1, -2));
+            if (idleHeader.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams ihlp = (LinearLayout.LayoutParams) idleHeader.getLayoutParams();
+                ihlp.bottomMargin = dp(7);
+                idleHeader.setLayoutParams(ihlp);
+            }
+        }
+        applyInternalFocusGraph();
+        requestLayout();
+    }
+
+    private void detatchFromParent(View v) {
+        if (v != null && v.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) v.getParent()).removeView(v);
+        }
+    }
+
     public int getRecommendedWidthPx() {
         return sdpW(340);
     }
@@ -733,19 +871,17 @@ public class MaterialMediaPlayerView extends FrameLayout {
     public int getRecommendedHeightPx() {
         boolean isActive = activeController != null && activeContainer.getVisibility() == View.VISIBLE;
         float fs = getSystemFontScale();
+        if (compactMode) {
+            if (isActive) {
+                return dp((embeddedInsideQuickSettings ? 88f : 94f) * (1f + (fs - 1f) * 0.25f));
+            }
+            return dp((embeddedInsideQuickSettings ? 68f : 74f) * (1f + (fs - 1f) * 0.35f));
+        }
         if (isActive) {
             return dp((embeddedInsideQuickSettings ? 144f : 152f) * (1f + (fs - 1f) * 0.28f));
         }
         // Subtle extra vertical cushion on idle card when fontScale > 1.0 so "Open {app}" never clips
         return dp((embeddedInsideQuickSettings ? 124f : 134f) * (1f + (fs - 1f) * 0.52f));
-    }
-
-    /**
-     * Kept for API compatibility; the Material You music player now uses its sleek compact height
-     * by default so Quick Settings and TV Notifications always have generous space.
-     */
-    public void setCompactMode(boolean compact) {
-        this.compactMode = true;
     }
 
     /**
@@ -842,22 +978,41 @@ public class MaterialMediaPlayerView extends FrameLayout {
         outputChip.setNextFocusDownId(isActive ? playPauseFab.getId() : idleOpenBtn.getId());
 
         if (isActive) {
-            // Active media controls
-            playPauseFab.setNextFocusUpId(outputChip.getId());
-            playPauseFab.setNextFocusLeftId(prevBtn.getId());
-            playPauseFab.setNextFocusRightId(rightTopTargetId != View.NO_ID ? rightTopTargetId : playPauseFab.getId());
-            playPauseFab.setNextFocusDownId(nextBtn.getId());
+            if (compactMode) {
+                // Inline compact controls: [ Prev ] [ Play/Pause ] [ Next ]
+                prevBtn.setNextFocusLeftId(prevBtn.getId());
+                prevBtn.setNextFocusUpId(appChip.getId());
+                prevBtn.setNextFocusRightId(playPauseFab.getId());
+                prevBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : prevBtn.getId());
 
-            prevBtn.setNextFocusLeftId(prevBtn.getId());
-            prevBtn.setNextFocusUpId(appChip.getId());
-            prevBtn.setNextFocusRightId(nextBtn.getId());
-            prevBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : prevBtn.getId());
+                playPauseFab.setNextFocusLeftId(prevBtn.getId());
+                playPauseFab.setNextFocusUpId(outputChip.getId());
+                playPauseFab.setNextFocusRightId(nextBtn.getId());
+                playPauseFab.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : playPauseFab.getId());
 
-            nextBtn.setNextFocusLeftId(prevBtn.getId());
-            nextBtn.setNextFocusUpId(playPauseFab.getId());
-            nextBtn.setNextFocusRightId(rightMidTargetId != View.NO_ID ? rightMidTargetId
-                    : (rightBottomTargetId != View.NO_ID ? rightBottomTargetId : nextBtn.getId()));
-            nextBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : nextBtn.getId());
+                nextBtn.setNextFocusLeftId(playPauseFab.getId());
+                nextBtn.setNextFocusUpId(outputChip.getId());
+                nextBtn.setNextFocusRightId(rightMidTargetId != View.NO_ID ? rightMidTargetId
+                        : (rightTopTargetId != View.NO_ID ? rightTopTargetId : nextBtn.getId()));
+                nextBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : nextBtn.getId());
+            } else {
+                // Standard media controls
+                playPauseFab.setNextFocusUpId(outputChip.getId());
+                playPauseFab.setNextFocusLeftId(prevBtn.getId());
+                playPauseFab.setNextFocusRightId(rightTopTargetId != View.NO_ID ? rightTopTargetId : playPauseFab.getId());
+                playPauseFab.setNextFocusDownId(nextBtn.getId());
+
+                prevBtn.setNextFocusLeftId(prevBtn.getId());
+                prevBtn.setNextFocusUpId(appChip.getId());
+                prevBtn.setNextFocusRightId(nextBtn.getId());
+                prevBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : prevBtn.getId());
+
+                nextBtn.setNextFocusLeftId(prevBtn.getId());
+                nextBtn.setNextFocusUpId(playPauseFab.getId());
+                nextBtn.setNextFocusRightId(rightMidTargetId != View.NO_ID ? rightMidTargetId
+                        : (rightBottomTargetId != View.NO_ID ? rightBottomTargetId : nextBtn.getId()));
+                nextBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : nextBtn.getId());
+            }
         } else {
             // Idle open music button
             idleOpenBtn.setNextFocusLeftId(idleOpenBtn.getId());
@@ -1112,32 +1267,128 @@ public class MaterialMediaPlayerView extends FrameLayout {
     // TRANSPORT CONTROLS & APP LAUNCH
     // =========================================================================
 
+    private static final int CTRL_PLAY_PAUSE = 0;
+    private static final int CTRL_PREV = 1;
+    private static final int CTRL_NEXT = 2;
+
     private void togglePlayPause() {
-        if (activeController == null) {
-            openActiveOrPreferredMusicApp();
-            return;
-        }
-        try {
-            MediaController.TransportControls tc = activeController.getTransportControls();
-            if (currentIsPlaying) {
-                tc.pause();
-            } else {
-                tc.play();
-            }
-        } catch (Exception ignored) {}
+        dispatchMediaControl(CTRL_PLAY_PAUSE);
     }
 
     private void skipPrevious() {
-        if (activeController == null) return;
-        try {
-            activeController.getTransportControls().skipToPrevious();
-        } catch (Exception ignored) {}
+        dispatchMediaControl(CTRL_PREV);
     }
 
     private void skipNext() {
-        if (activeController == null) return;
+        dispatchMediaControl(CTRL_NEXT);
+    }
+
+    /**
+     * Robust 3-tier transport dispatcher so Play/Pause, Previous, and Next work across every
+     * Android TV player (Media3/BitChord TV, Spotify, YouTube Music, Plex):
+     * 1) MediaController.TransportControls
+     * 2) MediaController.dispatchMediaButtonEvent(KeyEvent)
+     * 3) AudioManager.dispatchMediaKeyEvent(KeyEvent)
+     */
+    private void dispatchMediaControl(final int controlType) {
+        if (activeController == null) {
+            refreshActiveSessions();
+        }
+        final MediaController mc = activeController;
+        if (mc == null) {
+            if (controlType == CTRL_PLAY_PAUSE) {
+                openActiveOrPreferredMusicApp();
+            }
+            return;
+        }
+
+        final String pkg = mc.getPackageName();
+        PlaybackState beforePs = mc.getPlaybackState();
+        final int beforeState = beforePs != null ? beforePs.getState() : PlaybackState.STATE_NONE;
+        final long beforePos = beforePs != null ? beforePs.getPosition() : -1L;
+        MediaMetadata beforeMeta = mc.getMetadata();
+        final String beforeTitle = extractTitle(beforeMeta);
+        final boolean wasPlaying = (beforeState == PlaybackState.STATE_PLAYING || beforeState == PlaybackState.STATE_BUFFERING);
+
+        Log.i("TVMedia", "dispatchMediaControl type=" + controlType + " pkg=" + pkg + " state=" + beforeState);
+
+        // Tier 1: Direct TransportControls
         try {
-            activeController.getTransportControls().skipToNext();
+            MediaController.TransportControls tc = mc.getTransportControls();
+            if (controlType == CTRL_PLAY_PAUSE) {
+                if (wasPlaying) tc.pause();
+                else tc.play();
+            } else if (controlType == CTRL_PREV) {
+                tc.skipToPrevious();
+            } else {
+                tc.skipToNext();
+            }
+        } catch (Exception e) {
+            Log.w("TVMedia", "Tier1 TransportControls threw", e);
+        }
+
+        final int mediaKeyCode = controlType == CTRL_PLAY_PAUSE
+                ? KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                : (controlType == CTRL_PREV ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_NEXT);
+
+        // Tier 2 verification (180ms): if controller state/track did not change, send session media KeyEvents
+        handler.postDelayed(() -> {
+            if (didMediaControlTakeEffect(mc, controlType, beforeState, beforePos, beforeTitle)) {
+                handler.post(this::bindActiveControllerUi);
+                return;
+            }
+            Log.i("TVMedia", "Tier2 dispatchMediaButtonEvent key=" + mediaKeyCode + " pkg=" + pkg);
+            boolean sent = false;
+            try {
+                long now = SystemClock.uptimeMillis();
+                boolean downOk = mc.dispatchMediaButtonEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, mediaKeyCode, 0));
+                boolean upOk = mc.dispatchMediaButtonEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, mediaKeyCode, 0));
+                sent = downOk || upOk;
+            } catch (Exception ignored) {}
+
+            // Tier 3 verification (200ms): fallback to system AudioManager hardware media-key dispatch
+            final boolean tier2Sent = sent;
+            handler.postDelayed(() -> {
+                if (!tier2Sent || !didMediaControlTakeEffect(mc, controlType, beforeState, beforePos, beforeTitle)) {
+                    Log.i("TVMedia", "Tier3 AudioManager.dispatchMediaKeyEvent key=" + mediaKeyCode);
+                    dispatchSystemMediaKey(mediaKeyCode);
+                    handler.postDelayed(this::refreshActiveSessions, 220L);
+                } else {
+                    bindActiveControllerUi();
+                }
+            }, 200L);
+        }, 180L);
+    }
+
+    private boolean didMediaControlTakeEffect(MediaController mc, int controlType, int beforeState, long beforePos, String beforeTitle) {
+        if (mc == null) return true;
+        try {
+            PlaybackState ps = mc.getPlaybackState();
+            int afterState = ps != null ? ps.getState() : PlaybackState.STATE_NONE;
+            if (controlType == CTRL_PLAY_PAUSE) {
+                boolean beforePlaying = (beforeState == PlaybackState.STATE_PLAYING || beforeState == PlaybackState.STATE_BUFFERING);
+                boolean afterPlaying = (afterState == PlaybackState.STATE_PLAYING || afterState == PlaybackState.STATE_BUFFERING);
+                return beforePlaying != afterPlaying;
+            }
+            String afterTitle = extractTitle(mc.getMetadata());
+            if (beforeTitle != null && afterTitle != null && !beforeTitle.equals(afterTitle)) {
+                return true;
+            }
+            long afterPos = ps != null ? ps.getPosition() : -1L;
+            return controlType == CTRL_PREV && beforePos > 3500L && afterPos >= 0L && afterPos < 2500L;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void dispatchSystemMediaKey(int keyCode) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                long now = SystemClock.uptimeMillis();
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
+            }
         } catch (Exception ignored) {}
     }
 

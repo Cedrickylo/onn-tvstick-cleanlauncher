@@ -20,8 +20,13 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -35,6 +40,7 @@ import android.media.tv.TvInputManager;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -57,6 +63,7 @@ import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -98,6 +105,11 @@ public class MainActivity extends Activity {
 
     private final Map<String, Integer> colorCache = new HashMap<>();
     private final Map<String, Boolean> lightEdgeCache = new HashMap<>();
+    private FrameLayout rootView;
+    private View scrimView;
+    private String wallpaperKeyLoaded = null;
+    private int customWallIndex = -1;
+    private final List<File> customWallFiles = new ArrayList<>();
     private final List<View> dockCards = new ArrayList<>();
     private final List<View> gridCards = new ArrayList<>();
     private final List<View> pills = new ArrayList<>();
@@ -124,6 +136,19 @@ public class MainActivity extends Activity {
     static final String PREF_QS_SHOW_NOTIFICATIONS = "qs_show_notifications";
     static final String PREF_QS_SHOW_MUSIC_PLAYER = "qs_show_music_player";
     static final String PREF_QS_MUSIC_POSITION = "qs_music_position";
+    static final String PREF_QS_MUSIC_COMPACT = "qs_music_compact";
+    static final String PREF_SHOW_RAM_CLEANER = "show_ram_cleaner";
+    static final String PREF_WALLPAPER_MODE = "wallpaper_mode";
+    static final String PREF_WALLPAPER_STATIC_NAME = "wallpaper_static_name";
+    static final String PREF_WALLPAPER_CUSTOM_PATH = "wallpaper_custom_path";
+    static final String PREF_WALLPAPER_SOLID_COLOR = "wallpaper_solid_color";
+    static final String WALL_MODE_CAROUSEL = "carousel";
+    static final String WALL_MODE_STATIC = "static_builtin";
+    static final String WALL_MODE_CUSTOM = "custom_local";
+    static final String WALL_MODE_SOLID = "solid_color";
+    static final int DEFAULT_WALLPAPER_SOLID_COLOR = 0xFF0E131D;
+    static final String VIRTUAL_PKG_BOOST_RAM = "__tvhome_boost_ram__";
+    static final int REQ_PICK_WALLPAPER = 4102;
     static final String QS_MUSIC_POS_LEFT = "left";
     static final String QS_MUSIC_POS_INSIDE = "inside";
     private final Runnable autoScreensaverRunnable = this::triggerIdleScreensaver;
@@ -267,9 +292,7 @@ public class MainActivity extends Activity {
         }
 
         if (firstShow) { firstShow = false; playEntrance(); }
-        // New photo on return if the current one has been up for the full interval.
-        if (wallIndex < 0 || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) nextWallpaper();
-        else scheduleWallpaper(WALLPAPER_INTERVAL_MS - (SystemClock.elapsedRealtime() - wallChangedAt));
+        applyWallpaperMode(false);
         resetIdleScreensaverTimer();
     }
 
@@ -416,7 +439,13 @@ public class MainActivity extends Activity {
             nextWallpaper();
             return;
         }
+        if ("com.mihir.tvhome.ACTION_PICK_WALLPAPER_FILE".equals(action)) {
+            pickCustomWallpaperFile();
+            return;
+        }
         if ("com.mihir.tvhome.ACTION_REFRESH_PREFS".equals(action)) {
+            applyWallpaperMode(true);
+            buildApps();
             resetIdleScreensaverTimer();
             return;
         }
@@ -478,36 +507,36 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- layout
 
     private View buildUi() {
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        rootView = new FrameLayout(this);
+        rootView.setBackgroundColor(Color.BLACK);
 
         // Wallpaper: two stacked layers so a new photo can crossfade in over the old one.
         wallBack = wallpaperLayer();
         wallFront = wallpaperLayer();
-        root.addView(wallBack, new FrameLayout.LayoutParams(-1, -1));
-        root.addView(wallFront, new FrameLayout.LayoutParams(-1, -1));
+        rootView.addView(wallBack, new FrameLayout.LayoutParams(-1, -1));
+        rootView.addView(wallFront, new FrameLayout.LayoutParams(-1, -1));
         // Scrim: darker at the top (clock, pills) and bottom (dock) so text stays readable.
-        View scrim = new View(this);
-        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        scrimView = new View(this);
+        scrimView.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xB3000000, 0x40000000, 0x26000000, 0x8C000000, 0xE6000000}));
-        root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        rootView.addView(scrimView, new FrameLayout.LayoutParams(-1, -1));
         gridShade = new View(this);
         gridShade.setBackgroundColor(0xB3000000);
         gridShade.setAlpha(0f);
-        root.addView(gridShade, new FrameLayout.LayoutParams(-1, -1));
+        rootView.addView(gridShade, new FrameLayout.LayoutParams(-1, -1));
         try {
             wallpapers = getAssets().list("wallpapers");
         } catch (java.io.IOException ignored) { }
 
         glow = new View(this);
-        root.addView(glow, new FrameLayout.LayoutParams(-1, -1));
+        rootView.addView(glow, new FrameLayout.LayoutParams(-1, -1));
         setGlow(glowColor);
 
         scroll = new HomeScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setFillViewport(true);
-        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        rootView.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -518,6 +547,7 @@ public class MainActivity extends Activity {
         // Hero: exactly one screen tall, header on top, title + dock at the bottom.
         hero = new FrameLayout(this);
         hero.setClipChildren(false);
+        hero.setClipToPadding(false);
         int screenH = getResources().getDisplayMetrics().heightPixels;
         content.addView(hero, new LinearLayout.LayoutParams(-1, screenH));
 
@@ -537,8 +567,8 @@ public class MainActivity extends Activity {
         title = text(34, "sans-serif-light", Color.WHITE);
         title.setShadowLayer(dp(18), 0, 0, 0x66000000);
         title.setSingleLine(true);
-        bottom.addView(title, new LinearLayout.LayoutParams(-2, -2));
-        ((LinearLayout.LayoutParams) title.getLayoutParams()).setMargins(dp(8), 0, 0, dp(14));
+        title.setPadding(dp(20), dp(18), dp(20), dp(18));
+        bottom.addView(title, llp(-2, -2, dp(8) - dp(20), -dp(18), -dp(20), dp(14) - dp(18)));
 
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -563,45 +593,76 @@ public class MainActivity extends Activity {
         grid.setClipChildren(false);
         grid.setClipToPadding(false);
         content.addView(grid, llp(-1, -2, dp(68), 0, dp(68), dp(160)));
-        return root;
+        return rootView;
     }
 
     private View buildHeader() {
         FrameLayout header = new FrameLayout(this);
         header.setClipChildren(false);
+        header.setClipToPadding(false);
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
+        left.setClipChildren(false);
+        left.setClipToPadding(false);
+
         greeting = text(12, "sans-serif-bold", 0xCCFFFFFF);
         greeting.setLetterSpacing(0.25f);
         greeting.setSingleLine(true);
-        greeting.setPadding(0, 0, dp(16), 0);
-        left.addView(greeting);
+        // Transparent blur-bleed padding + compensating negative margins so 12dp text shadow never clips at view edges
+        greeting.setPadding(dp(14), dp(12), dp(22), dp(12));
+        greeting.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
+        left.addView(greeting, llp(-2, -2, -dp(14), -dp(12), 0, -dp(12)));
 
         LinearLayout clockRow = new LinearLayout(this);
         clockRow.setGravity(Gravity.BOTTOM);
+        clockRow.setClipChildren(false);
+        clockRow.setClipToPadding(false);
         clock = text(78, "sans-serif-bold", Color.WHITE);
         clock.setIncludeFontPadding(false);
-        clockRow.addView(clock);
+        clock.setPadding(dp(14), dp(14), dp(14), dp(14));
+        clock.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
+        clockRow.addView(clock, llp(-2, -2, -dp(14), -dp(14), -dp(14), -dp(14)));
         ampm = text(18, "sans-serif-bold", 0xCCFFFFFF);
-        clockRow.addView(ampm, llp(-2, -2, dp(8), 0, 0, dp(14)));
+        ampm.setPadding(dp(12), dp(12), dp(12), dp(12));
+        ampm.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
+        clockRow.addView(ampm, llp(-2, -2, dp(8) - dp(12), -dp(12), -dp(12), dp(14) - dp(12)));
         left.addView(clockRow, llp(-2, -2, 0, dp(2), 0, dp(2)));
 
         date = text(15, "sans-serif-bold", 0xEEFFFFFF);
         date.setSingleLine(true);
-        date.setPadding(0, 0, dp(16), 0);
         date.setLetterSpacing(0.20f);
-        left.addView(date);
-        for (TextView t : new TextView[]{greeting, clock, ampm, date}) t.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
+        date.setPadding(dp(14), dp(12), dp(22), dp(12));
+        date.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
+        left.addView(date, llp(-2, -2, -dp(14), -dp(12), 0, -dp(12)));
 
-        // Transparent Now Playing widget tucked cleanly below Date & Time
+        // Transparent Now Playing widget tucked cleanly below Date & Time (unclipped shadows + drop shadow behind album art)
         homeNowPlayingRow = new LinearLayout(this);
         homeNowPlayingRow.setOrientation(LinearLayout.HORIZONTAL);
         homeNowPlayingRow.setGravity(Gravity.CENTER_VERTICAL);
         homeNowPlayingRow.setBackgroundColor(Color.TRANSPARENT);
+        homeNowPlayingRow.setClipChildren(false);
+        homeNowPlayingRow.setClipToPadding(false);
         homeNowPlayingRow.setFocusable(false);
         homeNowPlayingRow.setClickable(false);
         homeNowPlayingRow.setVisibility(View.GONE);
+
+        FrameLayout artShadowWrap = new FrameLayout(this);
+        artShadowWrap.setClipToOutline(false);
+        artShadowWrap.setElevation(dp(12));
+        artShadowWrap.setTranslationZ(dp(4));
+        artShadowWrap.setOutlineAmbientShadowColor(0xF0000000);
+        artShadowWrap.setOutlineSpotShadowColor(0xF0000000);
+        GradientDrawable artShadowBg = new GradientDrawable();
+        artShadowBg.setCornerRadius(dp(8));
+        artShadowBg.setColor(0x66000000);
+        artShadowWrap.setBackground(artShadowBg);
+        artShadowWrap.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8));
+            }
+        });
 
         homeNowPlayingArt = new ImageView(this);
         homeNowPlayingArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -613,30 +674,37 @@ public class MainActivity extends Activity {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(8));
             }
         });
-        homeNowPlayingRow.addView(homeNowPlayingArt, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        artShadowWrap.addView(homeNowPlayingArt, new FrameLayout.LayoutParams(-1, -1));
+        homeNowPlayingRow.addView(artShadowWrap, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
         LinearLayout npMetaCol = new LinearLayout(this);
         npMetaCol.setOrientation(LinearLayout.VERTICAL);
         npMetaCol.setBackgroundColor(Color.TRANSPARENT);
+        npMetaCol.setClipChildren(false);
+        npMetaCol.setClipToPadding(false);
 
         homeNowPlayingTitle = text(14, "sans-serif-bold", Color.WHITE);
         homeNowPlayingTitle.setIncludeFontPadding(false);
         homeNowPlayingTitle.setSingleLine(true);
         homeNowPlayingTitle.setEllipsize(TextUtils.TruncateAt.END);
+        homeNowPlayingTitle.setPadding(dp(12), dp(10), dp(16), dp(10));
         homeNowPlayingTitle.setShadowLayer(dp(10), 0, dp(1), 0xCC000000);
-        npMetaCol.addView(homeNowPlayingTitle);
+        npMetaCol.addView(homeNowPlayingTitle, llp(-2, -2, -dp(12), -dp(10), -dp(16), -dp(10)));
 
         homeNowPlayingArtist = text(12, "sans-serif-medium", 0xDEFFFFFF);
         homeNowPlayingArtist.setIncludeFontPadding(false);
         homeNowPlayingArtist.setSingleLine(true);
         homeNowPlayingArtist.setEllipsize(TextUtils.TruncateAt.END);
+        homeNowPlayingArtist.setPadding(dp(12), dp(10), dp(16), dp(10));
         homeNowPlayingArtist.setShadowLayer(dp(10), 0, dp(1), 0xCC000000);
-        npMetaCol.addView(homeNowPlayingArtist, llp(-2, -2, 0, dp(1), 0, 0));
+        npMetaCol.addView(homeNowPlayingArtist, llp(-2, -2, -dp(12), dp(1) - dp(10), -dp(16), -dp(10)));
 
         LinearLayout npAppRow = new LinearLayout(this);
         npAppRow.setOrientation(LinearLayout.HORIZONTAL);
         npAppRow.setGravity(Gravity.CENTER_VERTICAL);
         npAppRow.setBackgroundColor(Color.TRANSPARENT);
+        npAppRow.setClipChildren(false);
+        npAppRow.setClipToPadding(false);
 
         homeNowPlayingAppIcon = new ImageView(this);
         homeNowPlayingAppIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -655,8 +723,9 @@ public class MainActivity extends Activity {
         homeNowPlayingApp.setIncludeFontPadding(false);
         homeNowPlayingApp.setSingleLine(true);
         homeNowPlayingApp.setEllipsize(TextUtils.TruncateAt.END);
+        homeNowPlayingApp.setPadding(dp(12), dp(10), dp(16), dp(10));
         homeNowPlayingApp.setShadowLayer(dp(10), 0, dp(1), 0xCC000000);
-        npAppRow.addView(homeNowPlayingApp);
+        npAppRow.addView(homeNowPlayingApp, llp(-2, -2, -dp(12), -dp(10), -dp(16), -dp(10)));
 
         npMetaCol.addView(npAppRow, llp(-2, -2, 0, dp(3), 0, 0));
         homeNowPlayingRow.addView(npMetaCol, llp(-1, -2, dp(11), 0, 0, 0));
@@ -1184,6 +1253,17 @@ public class MainActivity extends Activity {
         restApps.addAll(byPkg.values());
         Collections.sort(restApps, (x, y) -> x.label.compareToIgnoreCase(y.label));
 
+        if (!isEditMode && getSharedPreferences("tvhome_prefs", MODE_PRIVATE).getBoolean(PREF_SHOW_RAM_CLEANER, true)) {
+            App boostApp = new App();
+            boostApp.pkg = VIRTUAL_PKG_BOOST_RAM;
+            boostApp.label = "Boost RAM";
+            boostApp.isBanner = true;
+            boostApp.isLightEdge = false;
+            boostApp.color = 0xFF10B981;
+            boostApp.art = createBoostRamBannerDrawable();
+            restApps.add(0, boostApp);
+        }
+
         dockRow.removeAllViews();
         grid.removeAllViews();
         dockCards.clear();
@@ -1602,8 +1682,69 @@ public class MainActivity extends Activity {
         return tv;
     }
 
+    private Drawable createBoostRamBannerDrawable() {
+        final Drawable boltIcon = getDrawable(R.drawable.ic_ram_boost);
+        return new Drawable() {
+            private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            public void draw(Canvas canvas) {
+                Rect b = getBounds();
+                int w = b.width();
+                int h = b.height();
+                if (w <= 0 || h <= 0) return;
+
+                bgPaint.setShader(new LinearGradient(
+                        0, 0, w, h,
+                        new int[]{0xFF0A2E2B, 0xFF0F514A, 0xFF0E7466},
+                        null,
+                        Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(b, bgPaint);
+
+                float cx = w * 0.25f;
+                float cy = h * 0.50f;
+                float r = h * 0.26f;
+                ringPaint.setColor(0x28FFFFFF);
+                canvas.drawCircle(cx, cy, r, ringPaint);
+
+                if (boltIcon != null) {
+                    int ir = Math.round(r * 0.62f);
+                    boltIcon.setTint(0xFF6EE7B7);
+                    boltIcon.setBounds(Math.round(cx - ir), Math.round(cy - ir),
+                            Math.round(cx + ir), Math.round(cy + ir));
+                    boltIcon.draw(canvas);
+                }
+
+                titlePaint.setColor(Color.WHITE);
+                titlePaint.setTextSize(h * 0.19f);
+                titlePaint.setTypeface(Typeface.create("sans-serif-bold", Typeface.BOLD));
+
+                subPaint.setColor(0xCCA7F3D0);
+                subPaint.setTextSize(h * 0.115f);
+                subPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+
+                float tx = w * 0.43f;
+                canvas.drawText("Boost RAM", tx, cy - h * 0.02f, titlePaint);
+                canvas.drawText("Free Memory", tx, cy + h * 0.16f, subPaint);
+            }
+
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(ColorFilter colorFilter) {}
+            @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+        };
+    }
+
     private void launchAppItem(App app) {
-        if (app == null || app.component == null) return;
+        if (app == null) return;
+        if (VIRTUAL_PKG_BOOST_RAM.equals(app.pkg)) {
+            RemoteActions.boostRam(this);
+            return;
+        }
+        if (app.component == null) return;
         launch(new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
                 .setComponent(app.component)
@@ -1612,6 +1753,48 @@ public class MainActivity extends Activity {
 
     /** Full-screen frosted long-press context menu matching reference layout (Move, Open, View in Play Store). */
     private void showAppContextMenu(App app, boolean inDock, int dockSlotIdx) {
+        if (app == null) return;
+        if (VIRTUAL_PKG_BOOST_RAM.equals(app.pkg)) {
+            closeActiveMenu();
+            Dialog dlg = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+            Window win = dlg.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawableResource(android.R.color.transparent);
+                win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+            FrameLayout backdrop = new FrameLayout(this);
+            backdrop.setBackgroundColor(0xEB14171D);
+            backdrop.setClickable(true);
+            backdrop.setOnClickListener(v -> dlg.dismiss());
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            TextView runBtn = contextMenuPill("Run Boost RAM Now", () -> {
+                dlg.dismiss();
+                RemoteActions.boostRam(this);
+            });
+            TextView hideBtn = contextMenuPill("Hide from Apps", () -> {
+                dlg.dismiss();
+                getSharedPreferences("tvhome_prefs", MODE_PRIVATE).edit()
+                        .putBoolean(PREF_SHOW_RAM_CLEANER, false).apply();
+                Toast.makeText(this, "Hidden — re-enable anytime in Home Settings", Toast.LENGTH_SHORT).show();
+                buildApps();
+            });
+            row.addView(runBtn, llp(dp(290), dp(48), 0, 0, 0, dp(12)));
+            row.addView(hideBtn, llp(dp(290), dp(48), 0, 0, 0, 0));
+            runBtn.setNextFocusDownId(hideBtn.getId());
+            runBtn.setNextFocusUpId(runBtn.getId());
+            hideBtn.setNextFocusUpId(runBtn.getId());
+            hideBtn.setNextFocusDownId(hideBtn.getId());
+            backdrop.addView(row, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            dlg.setContentView(backdrop, new ViewGroup.LayoutParams(-1, -1));
+            activeDialog = dlg;
+            dlg.setOnDismissListener(d -> { if (activeDialog == dlg) activeDialog = null; });
+            dlg.show();
+            runBtn.requestFocus();
+            return;
+        }
         closeActiveMenu();
 
         Dialog dlg = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
@@ -2527,23 +2710,223 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    private void applyWallpaperMode(boolean forceReload) {
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        String mode = sp.getString(PREF_WALLPAPER_MODE, WALL_MODE_CAROUSEL);
+
+        if (WALL_MODE_SOLID.equals(mode)) {
+            handler.removeCallbacks(rotateWallpaper);
+            wallpaperKeyLoaded = null;
+            int solid = sp.getInt(PREF_WALLPAPER_SOLID_COLOR, DEFAULT_WALLPAPER_SOLID_COLOR);
+            if (rootView != null) rootView.setBackgroundColor(solid);
+            if (scrimView != null) scrimView.setAlpha(0.18f);
+            if (wallFront != null) {
+                wallFront.animate().cancel();
+                wallFront.setImageDrawable(null);
+            }
+            if (wallBack != null) {
+                wallBack.animate().cancel();
+                wallBack.setImageDrawable(null);
+            }
+            return;
+        }
+
+        if (rootView != null) rootView.setBackgroundColor(Color.BLACK);
+        if (scrimView != null) scrimView.setAlpha(1.0f);
+
+        if (WALL_MODE_STATIC.equals(mode)) {
+            handler.removeCallbacks(rotateWallpaper);
+            String target = sp.getString(PREF_WALLPAPER_STATIC_NAME,
+                    wallpapers.length > 0 ? wallpapers[0] : "01.jpg");
+            String key = "static:" + target;
+            if (!forceReload && key.equals(wallpaperKeyLoaded) && wallFront.getDrawable() != null) {
+                return;
+            }
+            wallpaperKeyLoaded = key;
+            new Thread(() -> {
+                Bitmap bm = decodeAssetWallpaper("wallpapers/" + target);
+                runOnUiThread(() -> showWallpaper(bm));
+            }).start();
+            return;
+        }
+
+        if (WALL_MODE_CUSTOM.equals(mode)) {
+            String customPath = sp.getString(PREF_WALLPAPER_CUSTOM_PATH, "");
+            if (customPath != null && !customPath.isEmpty()) {
+                handler.removeCallbacks(rotateWallpaper);
+                String key = "custom_uri:" + customPath;
+                if (!forceReload && key.equals(wallpaperKeyLoaded) && wallFront.getDrawable() != null) {
+                    return;
+                }
+                wallpaperKeyLoaded = key;
+                final String targetUri = customPath;
+                new Thread(() -> {
+                    Bitmap bm = decodeCustomWallpaper(targetUri);
+                    runOnUiThread(() -> {
+                        if (bm != null) {
+                            showWallpaper(bm);
+                        } else {
+                            Toast.makeText(this, "Could not load custom image — using Nature wallpaper", Toast.LENGTH_SHORT).show();
+                            nextWallpaper();
+                        }
+                    });
+                }).start();
+                return;
+            }
+            // Scan /sdcard/Pictures/TVHome folder
+            refreshCustomWallpaperFiles();
+            if (!customWallFiles.isEmpty()) {
+                if (customWallFiles.size() == 1) {
+                    handler.removeCallbacks(rotateWallpaper);
+                    File f = customWallFiles.get(0);
+                    String key = "custom_file:" + f.getAbsolutePath() + ":" + f.lastModified();
+                    if (!forceReload && key.equals(wallpaperKeyLoaded) && wallFront.getDrawable() != null) return;
+                    wallpaperKeyLoaded = key;
+                    new Thread(() -> {
+                        Bitmap bm = decodeCustomWallpaper(f.getAbsolutePath());
+                        runOnUiThread(() -> showWallpaper(bm));
+                    }).start();
+                } else if (forceReload || wallpaperKeyLoaded == null || !wallpaperKeyLoaded.startsWith("custom_dir:")
+                        || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) {
+                    nextCustomFolderWallpaper();
+                } else {
+                    scheduleWallpaper(WALLPAPER_INTERVAL_MS - (SystemClock.elapsedRealtime() - wallChangedAt));
+                }
+                return;
+            }
+        }
+
+        // Default: Nature Carousel
+        if (forceReload || wallIndex < 0 || wallpaperKeyLoaded == null || !wallpaperKeyLoaded.startsWith("carousel:")
+                || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) {
+            nextWallpaper();
+        } else {
+            scheduleWallpaper(WALLPAPER_INTERVAL_MS - (SystemClock.elapsedRealtime() - wallChangedAt));
+        }
+    }
+
+    private void refreshCustomWallpaperFiles() {
+        customWallFiles.clear();
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "TVHome");
+        File[] list = dir.isDirectory() ? dir.listFiles() : null;
+        if (list != null) {
+            for (File f : list) {
+                if (!f.isFile()) continue;
+                String low = f.getName().toLowerCase(Locale.ROOT);
+                if (low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")) {
+                    customWallFiles.add(f);
+                }
+            }
+            Collections.sort(customWallFiles, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        }
+    }
+
+    private void nextCustomFolderWallpaper() {
+        handler.removeCallbacks(rotateWallpaper);
+        refreshCustomWallpaperFiles();
+        if (customWallFiles.isEmpty()) {
+            nextWallpaper();
+            return;
+        }
+        customWallIndex = (customWallIndex + 1) % customWallFiles.size();
+        File f = customWallFiles.get(customWallIndex);
+        wallChangedAt = SystemClock.elapsedRealtime();
+        wallpaperKeyLoaded = "custom_dir:" + f.getAbsolutePath();
+        new Thread(() -> {
+            Bitmap bm = decodeCustomWallpaper(f.getAbsolutePath());
+            runOnUiThread(() -> showWallpaper(bm));
+        }).start();
+        scheduleWallpaper(WALLPAPER_INTERVAL_MS);
+    }
+
+    private Bitmap decodeAssetWallpaper(String assetPath) {
+        try (InputStream in = getAssets().open(assetPath)) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeStream(in, null, o);
+        } catch (java.io.IOException ignored) {
+            return null;
+        }
+    }
+
+    private Bitmap decodeCustomWallpaper(String pathOrUri) {
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            if (pathOrUri.startsWith("content://") || pathOrUri.startsWith("file://")) {
+                try (InputStream is = getContentResolver().openInputStream(Uri.parse(pathOrUri))) {
+                    if (is != null) BitmapFactory.decodeStream(is, null, opts);
+                }
+            } else {
+                BitmapFactory.decodeFile(pathOrUri, opts);
+            }
+            int sample = 1;
+            int w = opts.outWidth;
+            int h = opts.outHeight;
+            while (w / sample > 1920 || h / sample > 1080) {
+                sample *= 2;
+            }
+            BitmapFactory.Options dec = new BitmapFactory.Options();
+            dec.inSampleSize = sample;
+            dec.inPreferredConfig = Bitmap.Config.RGB_565;
+            if (pathOrUri.startsWith("content://") || pathOrUri.startsWith("file://")) {
+                try (InputStream is = getContentResolver().openInputStream(Uri.parse(pathOrUri))) {
+                    return is != null ? BitmapFactory.decodeStream(is, null, dec) : null;
+                }
+            }
+            return BitmapFactory.decodeFile(pathOrUri, dec);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void pickCustomWallpaperFile() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("image/*");
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(pick, REQ_PICK_WALLPAPER);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker found — place images in /sdcard/Pictures/TVHome", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
+            getSharedPreferences("tvhome_prefs", MODE_PRIVATE).edit()
+                    .putString(PREF_WALLPAPER_MODE, WALL_MODE_CUSTOM)
+                    .putString(PREF_WALLPAPER_CUSTOM_PATH, uri.toString())
+                    .apply();
+            applyWallpaperMode(true);
+            Toast.makeText(this, "Custom wallpaper applied", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void nextWallpaper() {
         handler.removeCallbacks(rotateWallpaper);
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        String mode = sp.getString(PREF_WALLPAPER_MODE, WALL_MODE_CAROUSEL);
+        if (WALL_MODE_CUSTOM.equals(mode) && sp.getString(PREF_WALLPAPER_CUSTOM_PATH, "").isEmpty()) {
+            nextCustomFolderWallpaper();
+            return;
+        }
         if (wallpapers.length == 0) return;
         if (wallIndex < 0) wallIndex = getPreferences(MODE_PRIVATE).getInt("wallpaper", -1);
         wallIndex = (wallIndex + 1) % wallpapers.length;
         getPreferences(MODE_PRIVATE).edit().putInt("wallpaper", wallIndex).apply();
         wallChangedAt = SystemClock.elapsedRealtime();
         String name = "wallpapers/" + wallpapers[wallIndex];
+        wallpaperKeyLoaded = "carousel:" + wallpapers[wallIndex];
         new Thread(() -> {
-            Bitmap bm = null;
-            try (java.io.InputStream in = getAssets().open(name)) {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inPreferredConfig = Bitmap.Config.RGB_565;
-                bm = BitmapFactory.decodeStream(in, null, o);
-            } catch (java.io.IOException ignored) { }
-            Bitmap result = bm;
-            runOnUiThread(() -> showWallpaper(result));
+            Bitmap bm = decodeAssetWallpaper(name);
+            runOnUiThread(() -> showWallpaper(bm));
         }).start();
         scheduleWallpaper(WALLPAPER_INTERVAL_MS);
     }
@@ -2687,21 +3070,19 @@ public class MainActivity extends Activity {
                 centerPressedInside = false;
             }
         }
-        if (code == KeyEvent.KEYCODE_BUTTON_3
-                || code == KeyEvent.KEYCODE_NOTIFICATION
-                || code == KeyEvent.KEYCODE_SETTINGS
-                || code == KeyEvent.KEYCODE_PROFILE_SWITCH
-                || code == KeyEvent.KEYCODE_GUIDE
-                || code == KeyEvent.KEYCODE_MENU) {
+        if (code == KeyEvent.KEYCODE_MENU) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                if (code == KeyEvent.KEYCODE_BUTTON_3) {
-                    RemoteActions.executeTarget(this, "com.google.android.youtube.tv");
-                } else if (code == KeyEvent.KEYCODE_NOTIFICATION || code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_MENU) {
+                openQuickSettings(null);
+            }
+            return true;
+        }
+        String mappedTarget = getCustomTargetForKey(code);
+        if (mappedTarget != null && !RemoteActions.ACTION_SYSTEM_DEFAULT.equals(mappedTarget)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                if (RemoteActions.ACTION_QUICK_SETTINGS.equals(mappedTarget)) {
                     openQuickSettings(null);
-                } else if (code == KeyEvent.KEYCODE_PROFILE_SWITCH) {
-                    handleProfileButton();
-                } else if (code == KeyEvent.KEYCODE_GUIDE) {
-                    handleLiveTvButton();
+                } else {
+                    RemoteActions.executeTarget(this, mappedTarget);
                 }
             }
             return true;
@@ -2709,16 +3090,35 @@ public class MainActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
-    private void handleProfileButton() {
+    private String getCustomTargetForKey(int code) {
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
-        String target = sp.getString("profile_target", RemoteActions.DEFAULT_PROFILE_TARGET);
-        RemoteActions.executeTarget(this, target);
-    }
-
-    private void handleLiveTvButton() {
-        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
-        String target = sp.getString("livetv_target", RemoteActions.DEFAULT_LIVETV_TARGET);
-        RemoteActions.executeTarget(this, target);
+        if (code == KeyEvent.KEYCODE_VOICE_ASSIST
+                || code == KeyEvent.KEYCODE_ASSIST
+                || code == KeyEvent.KEYCODE_SEARCH) {
+            return sp.getString(RemoteActions.PREF_BTN_ASSISTANT, RemoteActions.DEFAULT_ASSISTANT_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_NOTIFICATION || code == KeyEvent.KEYCODE_SETTINGS) {
+            return sp.getString(RemoteActions.PREF_BTN_SETTINGS, RemoteActions.DEFAULT_SETTINGS_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_PROFILE_SWITCH) {
+            return sp.getString(RemoteActions.PREF_BTN_PROFILE, RemoteActions.DEFAULT_PROFILE_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_GUIDE) {
+            return sp.getString(RemoteActions.PREF_BTN_LIVETV, RemoteActions.DEFAULT_LIVETV_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_3) {
+            return sp.getString(RemoteActions.PREF_BTN_APP1, RemoteActions.DEFAULT_APP1_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_4) {
+            return sp.getString(RemoteActions.PREF_BTN_APP2, RemoteActions.DEFAULT_APP2_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_9) {
+            return sp.getString(RemoteActions.PREF_BTN_APP3, RemoteActions.DEFAULT_APP3_TARGET);
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_10) {
+            return sp.getString(RemoteActions.PREF_BTN_APP4, RemoteActions.DEFAULT_APP4_TARGET);
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- helpers
