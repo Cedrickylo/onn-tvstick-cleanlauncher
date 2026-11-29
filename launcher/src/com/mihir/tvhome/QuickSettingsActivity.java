@@ -132,6 +132,7 @@ public class QuickSettingsActivity extends Activity {
     private boolean backPressedInside = false;
     private boolean dpadLeftPressedInside = false;
     private boolean settingsUpPressedInside = false;
+    private boolean pendingInitialEmbeddedPlayFocus = false;
 
     // Wi-Fi Management
     private WifiManager wifiManager;
@@ -353,6 +354,7 @@ public class QuickSettingsActivity extends Activity {
         Intent startIntent = getIntent();
         boolean fromLauncher = startIntent != null && startIntent.getBooleanExtra("from_launcher", false);
         applyLauncherSettingsVisibility(fromLauncher);
+        pendingInitialEmbeddedPlayFocus = true;
         applyQuickSettingsLayoutPrefs();
         updateTileSubtitles();
         if (mediaPlayerView != null) {
@@ -365,13 +367,41 @@ public class QuickSettingsActivity extends Activity {
         // Check if launched directly into a floating sub-panel (e.g. Home Wi-Fi pill or remote shortcut)
         String directPanel = startIntent != null ? startIntent.getStringExtra("open_panel") : null;
         if (openDirectPanelIfRequested(directPanel)) {
+            pendingInitialEmbeddedPlayFocus = false;
             return;
         }
         openedDirectlyFromHome = false;
         if (mainCardFrame != null) mainCardFrame.setVisibility(View.VISIBLE);
         if (leftColumn != null) leftColumn.setVisibility(isLeftMediaPlayerVisible() ? View.VISIBLE : View.GONE);
-        if (wifiTile != null) {
-            wifiTile.post(() -> wifiTile.requestFocus());
+        focusInitialMainTarget();
+    }
+
+    private boolean isEmbeddedMediaPlayerActive() {
+        boolean isEmbedded = MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition)
+                || MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
+        return prefShowMusicPlayer && isEmbedded
+                && mediaPlayerView != null
+                && mediaPlayerView.getVisibility() == View.VISIBLE
+                && mediaPlayerView.hasActiveMedia();
+    }
+
+    private View getInitialMainFocusTarget() {
+        if (isEmbeddedMediaPlayerActive()) {
+            View playTarget = mediaPlayerView.getDefaultFocusTarget();
+            if (playTarget != null && playTarget.getVisibility() == View.VISIBLE) {
+                return playTarget;
+            }
+        }
+        return wifiTile;
+    }
+
+    private void focusInitialMainTarget() {
+        View target = getInitialMainFocusTarget();
+        if (target != null) {
+            if (mediaPlayerView != null && target == mediaPlayerView.getDefaultFocusTarget()) {
+                pendingInitialEmbeddedPlayFocus = false;
+            }
+            target.post(target::requestFocus);
         }
     }
 
@@ -404,6 +434,7 @@ public class QuickSettingsActivity extends Activity {
             }
             if (!openDirectPanelIfRequested(intent.getStringExtra("open_panel"))) {
                 openedDirectlyFromHome = false;
+                pendingInitialEmbeddedPlayFocus = true;
                 applyQuickSettingsLayoutPrefs();
                 if (mainCardFrame != null) {
                     mainCardFrame.setVisibility(View.VISIBLE);
@@ -413,6 +444,9 @@ public class QuickSettingsActivity extends Activity {
                     leftColumn.setVisibility(isLeftMediaPlayerVisible() ? View.VISIBLE : View.GONE);
                     leftColumn.setAlpha(1.0f);
                 }
+                focusInitialMainTarget();
+            } else {
+                pendingInitialEmbeddedPlayFocus = false;
             }
         }
     }
@@ -444,8 +478,8 @@ public class QuickSettingsActivity extends Activity {
         } else {
             if (lastFocusedTile != null && lastFocusedTile.getVisibility() == View.VISIBLE) {
                 lastFocusedTile.post(() -> lastFocusedTile.requestFocus());
-            } else if (wifiTile != null) {
-                wifiTile.post(() -> wifiTile.requestFocus());
+            } else {
+                focusInitialMainTarget();
             }
         }
     }
@@ -531,7 +565,7 @@ public class QuickSettingsActivity extends Activity {
         headerTooltipView.setText(label);
         if (headerTooltipView.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) headerTooltipView.getLayoutParams();
-            lp.rightMargin = endMarginPx;
+            lp.rightMargin = Math.max(0, endMarginPx - dp(6));
             headerTooltipView.setLayoutParams(lp);
         }
         headerTooltipView.animate().cancel();
@@ -598,17 +632,17 @@ public class QuickSettingsActivity extends Activity {
         mainCardScrollView.addView(mainCard, new FrameLayout.LayoutParams(-1, -2));
         mainCardFrame.addView(mainCardScrollView, new FrameLayout.LayoutParams(-1, -2));
 
-        // Clean borderless label shown right below the 2 top header icons on focus (no pill backdrop)
+        // Clean borderless label shown right below the 2 top header icons on focus (no pill backdrop, unclipped shadow bleed padding)
         headerTooltipView = text(10, "sans-serif-medium", 0xF2FFFFFF);
         headerTooltipView.setIncludeFontPadding(false);
         headerTooltipView.setSingleLine(true);
-        headerTooltipView.setPadding(dp(2), dp(1), dp(2), dp(1));
+        headerTooltipView.setPadding(dp(8), dp(6), dp(8), dp(8));
         headerTooltipView.setBackground(null);
         headerTooltipView.setShadowLayer(dp(5), 0, dp(1), 0xEE000000);
         headerTooltipView.setElevation(dp(12));
         headerTooltipView.setVisibility(View.GONE);
         FrameLayout.LayoutParams tipLp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
-        tipLp.setMargins(0, dp(57), dp(12), 0);
+        tipLp.setMargins(0, dp(52), dp(6), 0);
         mainCardFrame.addView(headerTooltipView, tipLp);
 
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(mainCardWidth, -2, Gravity.END | Gravity.TOP);
@@ -973,15 +1007,25 @@ public class QuickSettingsActivity extends Activity {
         int leftMediaTargetId = (musicLeft && mediaPlayerView.getDefaultFocusTarget() != null)
                 ? mediaPlayerView.getDefaultFocusTarget().getId()
                 : View.NO_ID;
-        int embeddedMediaTopLeftId = (musicEmbedded && mediaPlayerView.getTopLeftFocusTarget() != null)
-                ? mediaPlayerView.getTopLeftFocusTarget().getId()
+        int embeddedDefaultId = (musicEmbedded && mediaPlayerView.hasActiveMedia()
+                && mediaPlayerView.getDefaultFocusTarget() != null)
+                ? mediaPlayerView.getDefaultFocusTarget().getId()
                 : View.NO_ID;
-        int embeddedMediaTopRightId = (musicEmbedded && mediaPlayerView.getTopRightFocusTarget() != null)
-                ? mediaPlayerView.getTopRightFocusTarget().getId()
-                : embeddedMediaTopLeftId;
-        int embeddedMediaBottomId = (musicEmbedded && mediaPlayerView.getBottomFocusTarget() != null)
-                ? mediaPlayerView.getBottomFocusTarget().getId()
-                : View.NO_ID;
+        int embeddedMediaTopLeftId = embeddedDefaultId != View.NO_ID
+                ? embeddedDefaultId
+                : ((musicEmbedded && mediaPlayerView.getTopLeftFocusTarget() != null)
+                        ? mediaPlayerView.getTopLeftFocusTarget().getId()
+                        : View.NO_ID);
+        int embeddedMediaTopRightId = embeddedDefaultId != View.NO_ID
+                ? embeddedDefaultId
+                : ((musicEmbedded && mediaPlayerView.getTopRightFocusTarget() != null)
+                        ? mediaPlayerView.getTopRightFocusTarget().getId()
+                        : embeddedMediaTopLeftId);
+        int embeddedMediaBottomId = embeddedDefaultId != View.NO_ID
+                ? embeddedDefaultId
+                : ((musicEmbedded && mediaPlayerView.getBottomFocusTarget() != null)
+                        ? mediaPlayerView.getBottomFocusTarget().getId()
+                        : View.NO_ID);
 
         boolean hasGtvBtn = googleTvQsBtn != null && googleTvQsBtn.getVisibility() == View.VISIBLE;
         if (hasGtvBtn) {
@@ -1130,6 +1174,11 @@ public class QuickSettingsActivity extends Activity {
             @Override
             public void onFocusTargetsChanged() {
                 applyQuickSettingsLayoutPrefs();
+                if (pendingInitialEmbeddedPlayFocus && !isSlidePanelOpen() && isEmbeddedMediaPlayerActive()) {
+                    pendingInitialEmbeddedPlayFocus = false;
+                    View playTarget = mediaPlayerView.getDefaultFocusTarget();
+                    if (playTarget != null) playTarget.post(playTarget::requestFocus);
+                }
             }
         });
         leftColumn.addView(mediaPlayerView, new LinearLayout.LayoutParams(-1, mediaPlayerView.getRecommendedHeightPx()));
@@ -4079,6 +4128,9 @@ public class QuickSettingsActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         int action = event.getAction();
+        if (action == KeyEvent.ACTION_DOWN) {
+            pendingInitialEmbeddedPlayFocus = false;
+        }
 
         // Isolate BACK strictly inside QuickSettingsActivity:
         // Consume ACTION_DOWN without finishing, and close strictly on ACTION_UP so
@@ -4207,7 +4259,7 @@ public class QuickSettingsActivity extends Activity {
 
         addPanelSectionHeader("HOME SCREEN");
         View rowEditLayout = createPanelRow(
-                R.drawable.ic_launcher_tune,
+                R.drawable.ic_favorites_layout,
                 "Edit Favorites Bar Layout",
                 "Move, add, or remove apps on your 5-slot dock",
                 false,
@@ -4272,7 +4324,7 @@ public class QuickSettingsActivity extends Activity {
 
         boolean disablePageTransitions = sp.getBoolean(MainActivity.PREF_DISABLE_PAGE_TRANSITIONS, false);
         View rowDisableTransitions = createTogglePanelRow(
-                R.drawable.ic_launcher_tune,
+                R.drawable.ic_page_transition,
                 "Disable Page Transitions",
                 disablePageTransitions
                         ? "Instant jump scrolling with no transition"
@@ -4363,7 +4415,7 @@ public class QuickSettingsActivity extends Activity {
                 : "Enable Show Music Player to customize";
 
         View rowCustomizeMusic = createPanelRow(
-                R.drawable.ic_launcher_tune,
+                R.drawable.ic_music_customize,
                 "Customize Music Player",
                 musicCustomizeSub,
                 false,
@@ -4389,7 +4441,7 @@ public class QuickSettingsActivity extends Activity {
 
         addPanelSectionHeader("REMOTE BUTTONS");
         View rowRemoteVisual = createPanelRow(
-                R.drawable.ic_live_tv,
+                R.drawable.ic_remote_control,
                 "Customize Remote Buttons",
                 "Assistant, Profile, Settings, Home Hold, Live TV & App 1–4",
                 false,
