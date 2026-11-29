@@ -5101,10 +5101,14 @@ public class QuickSettingsActivity extends Activity {
                 boolean embeddedPos = MainActivity.QS_MUSIC_POS_TOP.equals(opt[0])
                         || MainActivity.QS_MUSIC_POS_INSIDE.equals(opt[0]);
                 if (embeddedPos) {
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, true);
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_CHIPS, true);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, false);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, false);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, true);
                 } else {
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_CHIPS, false);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, false);
