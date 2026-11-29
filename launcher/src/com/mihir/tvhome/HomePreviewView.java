@@ -8,6 +8,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -60,11 +61,17 @@ public class HomePreviewView extends View {
             new int[]{0xB3000000, 0x40000000, 0x26000000, 0x8C000000, 0xE6000000},
             null, Shader.TileMode.CLAMP);
     private final float cornerPx;
+    private final Drawable wifiIcon;
+    private final Drawable screensaverIcon;
+    private final Drawable settingsIcon;
 
     public HomePreviewView(Context context) {
         super(context);
         float d = context.getResources().getDisplayMetrics().density;
         cornerPx = 18f * d;
+        wifiIcon = loadTintedIcon(context, R.drawable.ic_wifi);
+        screensaverIcon = loadTintedIcon(context, R.drawable.ic_screensaver);
+        settingsIcon = loadTintedIcon(context, R.drawable.ic_settings);
         setWillNotDraw(false);
         setClipToOutline(true);
         setElevation(14f * d);
@@ -160,10 +167,11 @@ public class HomePreviewView extends View {
         }
         drawText(canvas, dateText, 100f, 328f, 28f, 0xE6FFFFFF, Typeface.create("sans-serif", Typeface.NORMAL), 0.25f);
 
-        // 4. Top-right pills
-        drawPill(canvas, 1318f, 73f, 1385f, 131f, null, 0);
-        drawPill(canvas, 1407f, 73f, 1625f, 131f, "Screensaver", 1);
-        drawPill(canvas, 1647f, 73f, 1823f, 131f, "Settings", 2);
+        // 4. Top-right pills (real vector glyphs right-aligned from x = 1823)
+        float pillRight = 1823f;
+        pillRight = drawPillRight(canvas, pillRight, 73f, settingsIcon, "Settings") - 20f;
+        pillRight = drawPillRight(canvas, pillRight, 73f, screensaverIcon, "Screensaver") - 20f;
+        drawPillRight(canvas, pillRight, 73f, wifiIcon, null);
 
         // 5. Focused app title + Favorites dock
         DockItem first = dock.isEmpty() ? null : dock.get(0);
@@ -216,37 +224,54 @@ public class HomePreviewView extends View {
         textPaint.setShadowLayer(0f, 0f, 0f, 0);
     }
 
-    private void drawPill(Canvas c, float l, float t, float r, float b, String label, int kind) {
+    private static Drawable loadTintedIcon(Context ctx, int resId) {
+        Drawable raw = ctx.getDrawable(resId);
+        if (raw == null) return null;
+        Drawable d = raw.mutate();
+        d.setColorFilter(0xE6FFFFFF, PorterDuff.Mode.SRC_IN);
+        return d;
+    }
+
+    private float drawPillRight(Canvas c, float r, float t, Drawable icon, String label) {
+        float h = 60f;
+        float b = t + h;
+        float iconSz = 28f;
+        boolean hasText = label != null && !label.isEmpty();
+        Typeface pillTf = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        float w;
+        if (!hasText) {
+            w = 60f;
+        } else {
+            textPaint.setTextSize(22f);
+            textPaint.setTypeface(pillTf);
+            textPaint.setLetterSpacing(0f);
+            float tw = textPaint.measureText(label);
+            w = 28f * 2f + iconSz + 14f + tw;
+        }
+        float l = r - w;
+
         rf.set(l, t, r, b);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0x66000000);
-        c.drawRoundRect(rf, 29f, 29f, paint);
+        c.drawRoundRect(rf, 30f, 30f, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f);
         paint.setColor(0x33FFFFFF);
-        c.drawRoundRect(rf, 29f, 29f, paint);
+        c.drawRoundRect(rf, 30f, 30f, paint);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.WHITE);
 
         float cy = (t + b) / 2f;
-        if (kind == 0) {
-            float cx = (l + r) / 2f;
-            clipPath.reset();
-            clipPath.moveTo(cx - 19f, cy - 4f);
-            clipPath.quadTo(cx, cy - 20f, cx + 19f, cy - 4f);
-            clipPath.lineTo(cx, cy + 14f);
-            clipPath.close();
-            c.drawPath(clipPath, paint);
-        } else {
-            float ix = l + 36f;
-            if (kind == 1) {
-                rf.set(ix - 14f, cy - 12f, ix + 14f, cy + 12f);
-                c.drawRoundRect(rf, 5f, 5f, paint);
-            } else {
-                c.drawCircle(ix, cy, 13f, paint);
-            }
-            drawText(c, label, ix + 30f, cy + 9f, 26f, Color.WHITE, Typeface.create("sans-serif-medium", Typeface.NORMAL), 0f);
+        int il = Math.round(hasText ? (l + 28f) : ((l + r) / 2f - iconSz / 2f));
+        int it = Math.round(cy - iconSz / 2f);
+        if (icon != null) {
+            icon.setBounds(il, it, il + Math.round(iconSz), it + Math.round(iconSz));
+            icon.draw(c);
         }
+        if (hasText) {
+            drawText(c, label, il + iconSz + 14f, cy + 8f, 22f, 0xE6FFFFFF, pillTf, 0f);
+        }
+        return l;
     }
 
     private void drawTile(Canvas c, float left, float top, float w, float h, DockItem item, boolean focused) {

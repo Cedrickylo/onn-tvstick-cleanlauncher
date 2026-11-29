@@ -4676,6 +4676,11 @@ public class QuickSettingsActivity extends Activity {
             return "Static Wallpaper (" + name.replace(".jpg", "") + ")";
         }
         if (MainActivity.WALL_MODE_CUSTOM.equals(mode)) {
+            if (sp.getString(MainActivity.PREF_WALLPAPER_CUSTOM_PATH, "").isEmpty()
+                    && MainActivity.countCustomFolderPhotos() == 0) {
+                int col = sp.getInt(MainActivity.PREF_WALLPAPER_SOLID_COLOR, MainActivity.DEFAULT_WALLPAPER_SOLID_COLOR);
+                return "Solid Color (" + getSolidColorName(col) + ")";
+            }
             return "Custom Local Photo / Folder";
         }
         return "Nature Carousel (Every 10m)";
@@ -4811,12 +4816,26 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowPickPhoto);
         rows.add(rowPickPhoto);
 
+        int folderCount = MainActivity.countCustomFolderPhotos();
+        boolean hasFolderPhotos = folderCount > 0;
+        boolean folderSelected = hasFolderPhotos
+                && MainActivity.WALL_MODE_CUSTOM.equals(mode)
+                && sp.getString(MainActivity.PREF_WALLPAPER_CUSTOM_PATH, "").isEmpty();
+        String folderSub = hasFolderPhotos
+                ? (folderCount + (folderCount == 1 ? " photo" : " photos") + " in /sdcard/Pictures/TVHome")
+                : "No photos in /sdcard/Pictures/TVHome (add images to enable)";
+
         View rowFolder = createRadioPanelRow(
                 R.drawable.ic_wallpaper,
                 "Use /Pictures/TVHome Folder",
-                "Automatically load images placed in /sdcard/Pictures/TVHome",
-                MainActivity.WALL_MODE_CUSTOM.equals(mode) && sp.getString(MainActivity.PREF_WALLPAPER_CUSTOM_PATH, "").isEmpty(),
-                () -> {
+                folderSub,
+                folderSelected,
+                hasFolderPhotos ? () -> {
+                    if (MainActivity.countCustomFolderPhotos() <= 0) {
+                        Toast.makeText(this, "No photos in /sdcard/Pictures/TVHome", Toast.LENGTH_SHORT).show();
+                        openHomeWallpaperPickerInDrawer();
+                        return;
+                    }
                     sp.edit()
                             .putString(MainActivity.PREF_WALLPAPER_MODE, MainActivity.WALL_MODE_CUSTOM)
                             .remove(MainActivity.PREF_WALLPAPER_CUSTOM_PATH)
@@ -4824,10 +4843,21 @@ public class QuickSettingsActivity extends Activity {
                     notifyMainActivityPrefsChanged();
                     Toast.makeText(this, "Using /sdcard/Pictures/TVHome", Toast.LENGTH_SHORT).show();
                     openHomeWallpaperPickerInDrawer();
-                }
+                } : null
         );
+        if (!hasFolderPhotos) {
+            rowFolder.setAlpha(0.38f);
+            rowFolder.setEnabled(false);
+            rowFolder.setFocusable(false);
+            rowFolder.setFocusableInTouchMode(false);
+            rowFolder.setClickable(false);
+            rowFolder.setOnClickListener(null);
+        }
         slideContentLayout.addView(rowFolder);
-        rows.add(rowFolder);
+        if (hasFolderPhotos) {
+            rows.add(rowFolder);
+            if (folderSelected) selected = rowFolder;
+        }
 
         chainFocusableRows(rows);
         View initial = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);

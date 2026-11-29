@@ -2840,8 +2840,8 @@ public class MainActivity extends Activity {
                         if (bm != null) {
                             showWallpaper(bm);
                         } else {
-                            Toast.makeText(this, "Could not load custom image — using Nature wallpaper", Toast.LENGTH_SHORT).show();
-                            nextWallpaper();
+                            Toast.makeText(this, "Could not load custom image — using Solid Color", Toast.LENGTH_SHORT).show();
+                            applySolidFallbackWallpaper(sp, true);
                         }
                     });
                 }).start();
@@ -2858,7 +2858,10 @@ public class MainActivity extends Activity {
                     wallpaperKeyLoaded = key;
                     new Thread(() -> {
                         Bitmap bm = decodeCustomWallpaper(f.getAbsolutePath());
-                        runOnUiThread(() -> showWallpaper(bm));
+                        runOnUiThread(() -> {
+                            if (bm != null) showWallpaper(bm);
+                            else applySolidFallbackWallpaper(sp, true);
+                        });
                     }).start();
                 } else if (forceReload || wallpaperKeyLoaded == null || !wallpaperKeyLoaded.startsWith("custom_dir:")
                         || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) {
@@ -2868,6 +2871,8 @@ public class MainActivity extends Activity {
                 }
                 return;
             }
+            applySolidFallbackWallpaper(sp, true);
+            return;
         }
 
         // Default: Nature Carousel
@@ -2879,27 +2884,71 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void refreshCustomWallpaperFiles() {
-        customWallFiles.clear();
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "TVHome");
-        File[] list = dir.isDirectory() ? dir.listFiles() : null;
-        if (list != null) {
+    static int countCustomFolderPhotos() {
+        try {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "TVHome");
+            File[] list = dir.isDirectory() ? dir.listFiles() : null;
+            if (list == null) return 0;
+            int count = 0;
             for (File f : list) {
-                if (!f.isFile()) continue;
+                if (f == null || !f.isFile() || !f.canRead() || f.length() <= 0) continue;
                 String low = f.getName().toLowerCase(Locale.ROOT);
                 if (low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")) {
-                    customWallFiles.add(f);
+                    count++;
                 }
             }
-            Collections.sort(customWallFiles, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            return count;
+        } catch (Throwable ignored) {
+            return 0;
         }
+    }
+
+    private void applySolidFallbackWallpaper(SharedPreferences sp, boolean persistSolidMode) {
+        handler.removeCallbacks(rotateWallpaper);
+        wallpaperKeyLoaded = null;
+        if (persistSolidMode && sp != null) {
+            sp.edit()
+                    .putString(PREF_WALLPAPER_MODE, WALL_MODE_SOLID)
+                    .remove(PREF_WALLPAPER_CUSTOM_PATH)
+                    .apply();
+        }
+        int solid = sp != null ? sp.getInt(PREF_WALLPAPER_SOLID_COLOR, DEFAULT_WALLPAPER_SOLID_COLOR)
+                : DEFAULT_WALLPAPER_SOLID_COLOR;
+        if (rootView != null) rootView.setBackgroundColor(solid);
+        if (scrimView != null) scrimView.setAlpha(0.18f);
+        if (wallFront != null) {
+            wallFront.animate().cancel();
+            wallFront.setImageDrawable(null);
+        }
+        if (wallBack != null) {
+            wallBack.animate().cancel();
+            wallBack.setImageDrawable(null);
+        }
+    }
+
+    private void refreshCustomWallpaperFiles() {
+        customWallFiles.clear();
+        try {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "TVHome");
+            File[] list = dir.isDirectory() ? dir.listFiles() : null;
+            if (list != null) {
+                for (File f : list) {
+                    if (f == null || !f.isFile() || !f.canRead() || f.length() <= 0) continue;
+                    String low = f.getName().toLowerCase(Locale.ROOT);
+                    if (low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")) {
+                        customWallFiles.add(f);
+                    }
+                }
+                Collections.sort(customWallFiles, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void nextCustomFolderWallpaper() {
         handler.removeCallbacks(rotateWallpaper);
         refreshCustomWallpaperFiles();
         if (customWallFiles.isEmpty()) {
-            nextWallpaper();
+            applySolidFallbackWallpaper(getSharedPreferences("tvhome_prefs", MODE_PRIVATE), true);
             return;
         }
         customWallIndex = (customWallIndex + 1) % customWallFiles.size();
@@ -2908,7 +2957,10 @@ public class MainActivity extends Activity {
         wallpaperKeyLoaded = "custom_dir:" + f.getAbsolutePath();
         new Thread(() -> {
             Bitmap bm = decodeCustomWallpaper(f.getAbsolutePath());
-            runOnUiThread(() -> showWallpaper(bm));
+            runOnUiThread(() -> {
+                if (bm != null) showWallpaper(bm);
+                else applySolidFallbackWallpaper(getSharedPreferences("tvhome_prefs", MODE_PRIVATE), true);
+            });
         }).start();
         scheduleWallpaper(WALLPAPER_INTERVAL_MS);
     }
