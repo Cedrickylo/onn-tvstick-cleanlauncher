@@ -6,21 +6,37 @@ Install everything over Wi-Fi in **one command** on **Windows, macOS, or Linux**
 
 ![Clean Home Screen with Favorites Dock and Nature Wallpaper](docs/images/home_screen.jpg)
 
+<p align="center">
+  <a href="docs/GALLERY.md">
+    <img src="https://img.shields.io/badge/%F0%9F%93%B8_Open_App_Gallery-View_All_20_Feature_Screenshots-2563EB?style=for-the-badge" alt="Open App Gallery — View All 20 Feature Screenshots" />
+  </a>
+</p>
+
 ---
 
 ## Showcase
 
-| Quick Settings + Material You Media Player | Bluetooth Panel (Device Icons & Remote Setup) |
+| Quick Settings + Floating Material You Player | Embedded Compact Player Inside Quick Settings |
 |---|---|
-| ![Quick Settings and Media Player](docs/images/quick_settings.jpg) | ![Bluetooth Panel](docs/images/bluetooth_panel.jpg) |
+| ![Quick Settings and Media Player](docs/images/quick_settings.jpg) | ![Embedded Compact Media Player](docs/images/music_embedded_qs.jpg) |
 
-| Floating Sleep Timer (Radio Buttons) | Home Settings Slide-Over Drawer |
+| Static Wallpaper Live 16:9 Home Preview | BitChord TV in Google TV Ambient Mode |
 |---|---|
-| ![Sleep Timer](docs/images/sleep_timer.jpg) | ![Home Settings Drawer](docs/images/home_settings.jpg) |
+| ![Static Wallpaper Live Preview](docs/images/wallpaper_static_preview.jpg) | ![BitChord TV in Ambient Mode](docs/images/ambient_mode_bitchord.jpg) |
 
-| Remappable Remote Buttons (Separated Actions & Apps) |
-|---|
-| ![Remote Button Picker](docs/images/remote_actions.jpg) |
+| Bluetooth Panel (Device Icons & Remote Setup) | Home Settings Slide-Over Drawer |
+|---|---|
+| ![Bluetooth Panel](docs/images/bluetooth_panel.jpg) | ![Home Settings Drawer](docs/images/home_settings.jpg) |
+
+| Dual-Pane 9-Button Remote Customizer | All Apps Grid (Boost RAM, Google TV Home & Archived Badge) |
+|---|---|
+| ![Remote Button Customizer](docs/images/remote_actions.jpg) | ![All Apps Grid](docs/images/all_apps_grid.jpg) |
+
+<p align="center">
+  <a href="docs/GALLERY.md">
+    <img src="https://img.shields.io/badge/%F0%9F%96%BC%EF%B8%8F_Browse_Full_App_Gallery-All_20_Launcher_%26_Feature_Screenshots-0F766E?style=for-the-badge" alt="Browse Full App Gallery — All 20 Launcher and Feature Screenshots" />
+  </a>
+</p>
 
 ---
 
@@ -214,7 +230,9 @@ onn-tvstick-cleanlauncher/
 ├── tools/
 │   ├── tv.py                         # Pure-Python Wi-Fi ADB CLI helper
 │   └── requirements.txt              # adb-shell, rsa, cryptography
-├── docs/images/                      # Showcase screenshots
+├── docs/
+│   ├── GALLERY.md                    # Full 20-screenshot visual feature tour
+│   └── images/                       # Updated 1080p launcher screenshots
 └── launcher/
     ├── AndroidManifest.xml
     ├── build.py                      # Cross-platform Gradle-free APK builder
