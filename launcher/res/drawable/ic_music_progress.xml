@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Seek track -->
+    <path
+        android:fillColor="#9AA0A6"
+        android:fillAlpha="0.5"
+        android:pathData="M3,10.2h18v1.8H3z" />
+    <!-- Played portion + knob -->
+    <path
+        android:fillColor="#9AA0A6"
+        android:pathData="M3,10.2h10v1.8H3zM10.8,11.1a2.2,2.2 0 1 0 4.4,0a2.2,2.2 0 1 0 -4.4,0z" />
+    <!-- Elapsed / total time -->
+    <path
+        android:fillColor="#9AA0A6"
+        android:pathData="M3,15.5h3.4v1.4H3zM17.6,15.5h3.4v1.4h-3.4z" />
+</vector>

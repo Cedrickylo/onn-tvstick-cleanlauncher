@@ -20,8 +20,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
@@ -43,6 +47,7 @@ import android.os.Looper;
 import android.os.ParcelUuid;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -59,6 +64,7 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -133,6 +139,14 @@ public class QuickSettingsActivity extends Activity {
     private boolean dpadLeftPressedInside = false;
     private boolean settingsUpPressedInside = false;
     private boolean pendingInitialEmbeddedPlayFocus = false;
+
+    // Static Wallpaper / Solid Color live Home preview (left side of the drawer)
+    private LinearLayout wallpaperPreviewHost;
+    private HomePreviewView wallpaperPreviewView;
+    private TextView wallpaperPreviewCaption;
+    private final LruCache<String, Bitmap> previewBitmapCache = new LruCache<>(3);
+    private int previewRequestToken = 0;
+    private Runnable pendingPreviewRunnable;
 
     // Wi-Fi Management
     private WifiManager wifiManager;
@@ -1362,6 +1376,183 @@ public class QuickSettingsActivity extends Activity {
 
         rootLayout.addView(slidePanelContainer, new FrameLayout.LayoutParams(sdpW(328), -2, Gravity.END | Gravity.TOP));
         configurePanelContainerStyle(false);
+        buildWallpaperPreviewHost();
+    }
+
+    // =========================================================================
+    // WALLPAPER LIVE HOME PREVIEW (Static Wallpaper & Solid Color pickers)
+    // =========================================================================
+
+    private void buildWallpaperPreviewHost() {
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int margin = dp(28);
+        int w = Math.min(dp(560), screenW - sdpW(346) - margin * 2);
+        if (w < dp(240)) w = dp(240);
+
+        wallpaperPreviewHost = new LinearLayout(this);
+        wallpaperPreviewHost.setOrientation(LinearLayout.VERTICAL);
+        wallpaperPreviewHost.setClipChildren(false);
+        wallpaperPreviewHost.setClipToPadding(false);
+        wallpaperPreviewHost.setVisibility(View.GONE);
+
+        wallpaperPreviewView = new HomePreviewView(this);
+        wallpaperPreviewHost.addView(wallpaperPreviewView, new LinearLayout.LayoutParams(w, w * 9 / 16));
+
+        wallpaperPreviewCaption = text(13, "sans-serif-bold", Color.WHITE);
+        wallpaperPreviewCaption.setIncludeFontPadding(false);
+        wallpaperPreviewCaption.setSingleLine(true);
+        wallpaperPreviewCaption.setEllipsize(TextUtils.TruncateAt.END);
+        wallpaperPreviewHost.addView(wallpaperPreviewCaption, llp(-1, -2, dp(4), dp(12), 0, 0));
+
+        TextView hint = text(10.5f, "sans-serif", 0xFF9AA0A6);
+        hint.setText("Home screen preview • Press OK to apply");
+        hint.setIncludeFontPadding(false);
+        wallpaperPreviewHost.addView(hint, llp(-1, -2, dp(4), dp(3), 0, 0));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, -2, Gravity.START | Gravity.CENTER_VERTICAL);
+        lp.leftMargin = margin;
+        rootLayout.addView(wallpaperPreviewHost, lp);
+    }
+
+    private void showWallpaperPreview() {
+        if (wallpaperPreviewHost == null) return;
+        wallpaperPreviewView.setDock(loadPreviewDock());
+        wallpaperPreviewView.refreshClock();
+        if (rootLayout != null) rootLayout.setBackgroundColor(0xE00C0F14);
+        if (mainCardFrame != null) mainCardFrame.setVisibility(View.INVISIBLE);
+        if (leftColumn != null) leftColumn.setVisibility(View.GONE);
+        if (wallpaperPreviewHost.getVisibility() != View.VISIBLE) {
+            wallpaperPreviewHost.setAlpha(0f);
+            wallpaperPreviewHost.setVisibility(View.VISIBLE);
+            wallpaperPreviewHost.animate().alpha(1f).setDuration(160).start();
+        }
+    }
+
+    private void hideWallpaperPreview() {
+        if (wallpaperPreviewHost == null || wallpaperPreviewHost.getVisibility() != View.VISIBLE) return;
+        wallpaperPreviewHost.animate().cancel();
+        wallpaperPreviewHost.setVisibility(View.GONE);
+        previewRequestToken++;
+        if (pendingPreviewRunnable != null) {
+            handler.removeCallbacks(pendingPreviewRunnable);
+            pendingPreviewRunnable = null;
+        }
+        if (rootLayout != null) rootLayout.setBackgroundColor(0x55000000);
+        if (isSlidePanelOpen() && currentPanelIsDrawer && !openedDirectlyFromHome && mainCardFrame != null) {
+            mainCardFrame.setVisibility(View.VISIBLE);
+            mainCardFrame.setAlpha(0.25f);
+        }
+        if (leftColumn != null && !openedDirectlyFromHome && isLeftMediaPlayerVisible()) {
+            leftColumn.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void attachPreviewFocus(View row, Runnable onFocused) {
+        final View.OnFocusChangeListener orig = row.getOnFocusChangeListener();
+        row.setOnFocusChangeListener((v, has) -> {
+            if (orig != null) orig.onFocusChange(v, has);
+            if (has) onFocused.run();
+        });
+    }
+
+    private void previewSolidColor(int color, String name) {
+        if (wallpaperPreviewView == null) return;
+        wallpaperPreviewView.setSolid(color);
+        wallpaperPreviewCaption.setText("Preview • " + name);
+    }
+
+    private void previewStaticWallpaper(final String fname, String label, boolean immediate) {
+        if (wallpaperPreviewView == null) return;
+        wallpaperPreviewCaption.setText("Preview • " + label);
+        Bitmap cached = previewBitmapCache.get(fname);
+        if (cached != null) {
+            wallpaperPreviewView.setWallpaper(cached);
+            return;
+        }
+        if (pendingPreviewRunnable != null) handler.removeCallbacks(pendingPreviewRunnable);
+        final int token = ++previewRequestToken;
+        pendingPreviewRunnable = () -> new Thread(() -> {
+            final Bitmap bm = decodePreviewAsset(fname);
+            handler.post(() -> {
+                if (bm == null) return;
+                previewBitmapCache.put(fname, bm);
+                if (token == previewRequestToken && wallpaperPreviewView != null) {
+                    wallpaperPreviewView.setWallpaper(bm);
+                }
+            });
+        }).start();
+        if (immediate) {
+            handler.post(pendingPreviewRunnable);
+        } else {
+            handler.postDelayed(pendingPreviewRunnable, 100L);
+        }
+    }
+
+    private Bitmap decodePreviewAsset(String fname) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream is = getAssets().open("wallpapers/" + fname)) {
+                BitmapFactory.decodeStream(is, null, bounds);
+            }
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= 960) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            try (InputStream is = getAssets().open("wallpapers/" + fname)) {
+                return BitmapFactory.decodeStream(is, null, opts);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Reads the user's real Favorites dock (same prefs/defaults as the Home screen). */
+    private List<HomePreviewView.DockItem> loadPreviewDock() {
+        PackageManager pm = getPackageManager();
+        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        List<String> pkgs = new ArrayList<>();
+        if (sp.contains("dock_slots_v1")) {
+            String[] parts = sp.getString("dock_slots_v1", "").split("\\|", -1);
+            for (int i = 0; i < 5; i++) {
+                pkgs.add(i < parts.length && parts[i] != null ? parts[i].trim() : "");
+            }
+        } else {
+            Set<String> seen = new HashSet<>();
+            for (String p : getResources().getStringArray(R.array.dock_apps)) {
+                if (pkgs.size() >= 5) break;
+                if (resolvePreviewDockItem(pm, p) != null && seen.add(p)) pkgs.add(p);
+            }
+            while (pkgs.size() < 5) pkgs.add("");
+        }
+        List<HomePreviewView.DockItem> items = new ArrayList<>();
+        for (String pkg : pkgs) items.add(resolvePreviewDockItem(pm, pkg));
+        return items;
+    }
+
+    private HomePreviewView.DockItem resolvePreviewDockItem(PackageManager pm, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
+        try {
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg);
+            List<ResolveInfo> list = pm.queryIntentActivities(q, 0);
+            if (list.isEmpty()) {
+                q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
+                list = pm.queryIntentActivities(q, 0);
+            }
+            if (list.isEmpty()) return null;
+            ResolveInfo ri = list.get(0);
+            ActivityInfo ai = ri.activityInfo;
+            Drawable banner = ai.loadBanner(pm);
+            if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
+            HomePreviewView.DockItem item = new HomePreviewView.DockItem();
+            item.banner = banner != null;
+            item.art = banner != null ? banner : ri.loadIcon(pm);
+            item.label = String.valueOf(ri.loadLabel(pm));
+            return item;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void configurePanelContainerStyle(boolean asAndroidTvDrawer) {
@@ -3064,6 +3255,7 @@ public class QuickSettingsActivity extends Activity {
 
     private void closeSlidePanel() {
         if (!isSlidePanelOpen()) return;
+        hideWallpaperPreview();
 
         closeDetailGatt();
         activeDetailsDevice = null;
@@ -4241,6 +4433,7 @@ public class QuickSettingsActivity extends Activity {
 
     private View refreshHomeSettingsUi(boolean initialOpen) {
         if (!"home_settings".equals(currentActivePanel)) return null;
+        hideWallpaperPreview();
         slideContentLayout.removeAllViews();
         List<View> focusableRows = new ArrayList<>();
 
@@ -4518,6 +4711,7 @@ public class QuickSettingsActivity extends Activity {
     }
 
     private void openHomeWallpaperPickerInDrawer() {
+        hideWallpaperPreview();
         currentActivePanel = "home_settings_wallpaper";
         slideContentLayout.removeAllViews();
         slideScrollView.scrollTo(0, 0);
@@ -4663,6 +4857,8 @@ public class QuickSettingsActivity extends Activity {
 
         List<View> rows = new ArrayList<>();
         View selected = null;
+        String initFname = list[0];
+        String initLabel = "Nature Wallpaper #1";
         for (int i = 0; i < list.length; i++) {
             final String fname = list[i];
             boolean isSel = fname.equals(current)
@@ -4679,8 +4875,15 @@ public class QuickSettingsActivity extends Activity {
             });
             slideContentLayout.addView(row);
             rows.add(row);
-            if (isSel) selected = row;
+            attachPreviewFocus(row, () -> previewStaticWallpaper(fname, label, false));
+            if (isSel) {
+                selected = row;
+                initFname = fname;
+                initLabel = label;
+            }
         }
+        showWallpaperPreview();
+        previewStaticWallpaper(initFname, initLabel, true);
         chainFocusableRows(rows);
         View initial = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);
         if (initial != null) initial.post(initial::requestFocus);
@@ -4707,6 +4910,8 @@ public class QuickSettingsActivity extends Activity {
 
         List<View> rows = new ArrayList<>();
         View selected = null;
+        int initColor = SOLID_WALLPAPER_PALETTE[0][0];
+        String initColorName = SOLID_WALLPAPER_NAMES[0];
         for (int i = 0; i < SOLID_WALLPAPER_PALETTE.length; i++) {
             final int colorVal = SOLID_WALLPAPER_PALETTE[i][0];
             final String colorName = SOLID_WALLPAPER_NAMES[i];
@@ -4729,8 +4934,15 @@ public class QuickSettingsActivity extends Activity {
             });
             slideContentLayout.addView(row);
             rows.add(row);
-            if (isSel) selected = row;
+            attachPreviewFocus(row, () -> previewSolidColor(colorVal, colorName));
+            if (isSel) {
+                selected = row;
+                initColor = colorVal;
+                initColorName = colorName;
+            }
         }
+        showWallpaperPreview();
+        previewSolidColor(initColor, initColorName);
         chainFocusableRows(rows);
         View initial = selected != null ? selected : (!rows.isEmpty() ? rows.get(0) : null);
         if (initial != null) initial.post(initial::requestFocus);
@@ -5001,8 +5213,11 @@ public class QuickSettingsActivity extends Activity {
 
         List<View> rows = new ArrayList<>();
 
+        int musicPosIcon = MainActivity.QS_MUSIC_POS_TOP.equals(musicPos) ? R.drawable.ic_music_pos_top
+                : (MainActivity.QS_MUSIC_POS_INSIDE.equals(musicPos) ? R.drawable.ic_music_pos_inside
+                : R.drawable.ic_music_pos_left);
         View rowMusicPos = createPanelRow(
-                R.drawable.ic_launcher_tune,
+                musicPosIcon,
                 "Music Player Position",
                 musicPosLabel,
                 false,
@@ -5016,7 +5231,7 @@ public class QuickSettingsActivity extends Activity {
         rows.add(rowMusicPos);
 
         View rowCompactMusic = createTogglePanelRow(
-                R.drawable.ic_music_note,
+                R.drawable.ic_music_compact,
                 "Compact Music Player",
                 compactMusic ? "Sleek single-row player (time on left & right)" : "Full-size Material You card (time below bar)",
                 compactMusic,
@@ -5032,7 +5247,7 @@ public class QuickSettingsActivity extends Activity {
         rows.add(rowCompactMusic);
 
         View rowHideChips = createTogglePanelRow(
-                R.drawable.ic_music_note,
+                R.drawable.ic_music_hide_chips,
                 "Hide App & Output Chips",
                 !compactMusic
                         ? "Enable Compact Music Player to use"
@@ -5060,7 +5275,7 @@ public class QuickSettingsActivity extends Activity {
         }
 
         View rowMusicArtBg = createTogglePanelRow(
-                R.drawable.ic_wallpaper,
+                R.drawable.ic_music_art_bg,
                 "Album Art as Background",
                 musicArtBg ? "Blurred album art fills player card" : "Tile-matched solid card with album art on left",
                 musicArtBg,
@@ -5076,7 +5291,7 @@ public class QuickSettingsActivity extends Activity {
         rows.add(rowMusicArtBg);
 
         View rowMusicProgress = createTogglePanelRow(
-                R.drawable.ic_music_note,
+                R.drawable.ic_music_progress,
                 "Show Progress Bar & Time",
                 musicShowProgress ? "Seek bar and elapsed/total time visible" : "Progress bar and timestamps hidden",
                 musicShowProgress,
@@ -5092,7 +5307,7 @@ public class QuickSettingsActivity extends Activity {
         rows.add(rowMusicProgress);
 
         View rowHideIdle = createTogglePanelRow(
-                R.drawable.ic_music_note,
+                R.drawable.ic_music_hide_idle,
                 "Hide When Nothing Playing",
                 hideIdle ? "Hidden in Quick Settings when idle (auto on inside QS)" : "Shows 'Nothing playing' card when idle",
                 hideIdle,
@@ -5139,16 +5354,16 @@ public class QuickSettingsActivity extends Activity {
         String current = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
 
         String[][] options = {
-                {MainActivity.QS_MUSIC_POS_LEFT, "Left of Quick Panel (Default)", "Floating Material You card beside Quick Settings"},
-                {MainActivity.QS_MUSIC_POS_TOP, "Top of Quick Settings", "Placed between Date & Time and Wi-Fi / Bluetooth tiles"},
-                {MainActivity.QS_MUSIC_POS_INSIDE, "Between Tiles & Notifications", "Placed below tiles & above notifications; whole panel scrolls"}
+                {MainActivity.QS_MUSIC_POS_LEFT, "Left of Quick Panel (Default)", "Floating Material You card beside Quick Settings", String.valueOf(R.drawable.ic_music_pos_left)},
+                {MainActivity.QS_MUSIC_POS_TOP, "Top of Quick Settings", "Placed between Date & Time and Wi-Fi / Bluetooth tiles", String.valueOf(R.drawable.ic_music_pos_top)},
+                {MainActivity.QS_MUSIC_POS_INSIDE, "Between Tiles & Notifications", "Placed below tiles & above notifications; whole panel scrolls", String.valueOf(R.drawable.ic_music_pos_inside)}
         };
 
         List<View> rows = new ArrayList<>();
         View selectedRow = null;
         for (final String[] opt : options) {
             boolean isSel = opt[0].equals(current);
-            View row = createRadioPanelRow(R.drawable.ic_music_note, opt[1], opt[2], isSel, () -> {
+            View row = createRadioPanelRow(Integer.parseInt(opt[3]), opt[1], opt[2], isSel, () -> {
                 SharedPreferences.Editor ed = sp.edit().putString(MainActivity.PREF_QS_MUSIC_POSITION, opt[0]);
                 boolean embeddedPos = MainActivity.QS_MUSIC_POS_TOP.equals(opt[0])
                         || MainActivity.QS_MUSIC_POS_INSIDE.equals(opt[0]);
