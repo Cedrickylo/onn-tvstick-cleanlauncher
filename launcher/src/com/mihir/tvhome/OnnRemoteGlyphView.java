@@ -146,24 +146,24 @@ public class OnnRemoteGlyphView extends View {
         float padX = rw * 0.135f;
         float colW = rw - padX * 2f;
         float colLeft = left + padX;
-        float rBtn = rw * 0.088f;
+        float rBtn = rw * 0.084f;
         float xLeft = colLeft + rBtn;
         float xRight = right - padX - rBtn;
 
         // Row 1: Power (top-left) | Mic pinhole dot (center) | Input (top-right)
-        float yTopBtns = top + rh * 0.068f;
+        float yTopBtns = top + rh * 0.062f;
         drawCircleShell(c, xLeft, yTopBtns, rBtn, false, false);
         drawPowerIcon(c, xLeft, yTopBtns, rBtn * 0.56f, 0xCCFFFFFF);
 
         iconFillPaint.setColor(0x88FFFFFF);
-        c.drawCircle(cx, top + rh * 0.088f, rw * 0.017f, iconFillPaint);
+        c.drawCircle(cx, top + rh * 0.080f, rw * 0.017f, iconFillPaint);
 
         drawCircleShell(c, xRight, yTopBtns, rBtn, false, false);
         drawInputIcon(c, xRight, yTopBtns, rBtn * 0.56f, 0xCCFFFFFF);
 
         // Row 2 (arc ABOVE D-Pad): Profile (left) | Google Assistant (center, raised & dark) | Settings (right)
-        float yUpperSides = top + rh * 0.165f;
-        float yAssistant = top + rh * 0.140f;
+        float yUpperSides = top + rh * 0.158f;
+        float yAssistant = top + rh * 0.132f;
 
         boolean profActive = BTN_PROFILE.equals(highlightedButton);
         drawCircleShell(c, xLeft, yUpperSides, rBtn, profActive, false);
@@ -177,17 +177,17 @@ public class OnnRemoteGlyphView extends View {
         drawCircleShell(c, xRight, yUpperSides, rBtn, setActive, false);
         drawDrawableIcon(c, settingsIcon, xRight, yUpperSides, rBtn * 1.12f, setActive ? 0xFF0D1420 : 0xCCFFFFFF);
 
-        // Row 3: D-Pad outer dark ring + inner lighter OK circle
-        float dpadCy = top + rh * 0.295f;
-        float dpadR = rw * 0.37f;
+        // Row 3: D-Pad outer dark ring + inner lighter OK circle (spaced clear of Row 2 & Row 4)
+        float dpadCy = top + rh * 0.304f;
+        float dpadR = rw * 0.34f;
         c.drawCircle(cx, dpadCy, dpadR, darkBtnPaint);
         c.drawCircle(cx, dpadCy, dpadR, btnStrokePaint);
         c.drawCircle(cx, dpadCy, dpadR * 0.40f, centerOkPaint);
         c.drawCircle(cx, dpadCy, dpadR * 0.40f, btnStrokePaint);
 
         // Row 4 (arc BELOW D-Pad): Back (left) | Home (center, lowered & dark) | Live TV (right)
-        float yLowerSides = top + rh * 0.425f;
-        float yHome = top + rh * 0.452f;
+        float yLowerSides = top + rh * 0.448f;
+        float yHome = top + rh * 0.474f;
 
         drawCircleShell(c, xLeft, yLowerSides, rBtn, false, false);
         drawBackArrowIcon(c, xLeft, yLowerSides, rBtn * 0.54f, 0xCCFFFFFF);
@@ -197,7 +197,7 @@ public class OnnRemoteGlyphView extends View {
         drawDrawableIcon(c, homeIcon, cx, yHome, rBtn * 1.08f, homeActive ? 0xFF0D1420 : 0xDDE8EAED);
         if (homeActive) {
             captionPaint.setTextSize(dp(6.8f));
-            c.drawText("HOLD", cx, yHome + rBtn * 1.72f, captionPaint);
+            c.drawText("HOLD", cx, yHome + rBtn * 1.62f, captionPaint);
         }
 
         boolean tvActive = BTN_LIVE_TV.equals(highlightedButton);
@@ -205,8 +205,8 @@ public class OnnRemoteGlyphView extends View {
         drawDrawableIcon(c, liveTvIcon, xRight, yLowerSides, rBtn * 1.10f, tvActive ? 0xFF0D1420 : 0xCCFFFFFF);
 
         // Row 5: Volume pill (+/-) | Mute (center circle) | Channel pill (^ / v)
-        float rockerTop = top + rh * 0.525f;
-        float rockerBot = top + rh * 0.680f;
+        float rockerTop = top + rh * 0.548f;
+        float rockerBot = top + rh * 0.692f;
         float rockerH = rockerBot - rockerTop;
         float rockerW = colW * 0.28f;
 
@@ -234,10 +234,10 @@ public class OnnRemoteGlyphView extends View {
         drawChevronIcon(c, chCx, rockerTop + rockerH * 0.74f, rockerW * 0.24f, false, 0xCCFFFFFF);
 
         // Row 6 & 7: Bottom 2x2 Stadium App Shortcut Buttons (App 1, App 2, App 3, App 4)
-        float appTop1 = top + rh * 0.720f;
-        float appH = rh * 0.066f;
+        float appTop1 = top + rh * 0.728f;
+        float appH = rh * 0.064f;
         float appGapX = rw * 0.07f;
-        float appGapY = rh * 0.022f;
+        float appGapY = rh * 0.020f;
         float appW = (colW - appGapX) / 2f;
         float appCorner = appH / 2f;
 

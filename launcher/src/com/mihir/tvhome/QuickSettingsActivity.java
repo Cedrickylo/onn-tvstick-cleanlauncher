@@ -85,6 +85,8 @@ public class QuickSettingsActivity extends Activity {
     private LinearLayout mainCard;
     private TextView headerTooltipView;
     private LinearLayout leftColumn;
+    private LinearLayout headerRowView;
+    private FrameLayout topInlineMediaContainer;
     private FrameLayout inlineMediaContainer;
     private View inlineMediaDivider;
     private View notifDivider;
@@ -93,6 +95,8 @@ public class QuickSettingsActivity extends Activity {
     private boolean prefShowNotifications = true;
     private boolean prefShowMusicPlayer = true;
     private boolean prefCompactMusic = false;
+    private boolean prefMusicArtBg = true;
+    private boolean prefMusicShowProgress = true;
     private String prefMusicPosition = MainActivity.QS_MUSIC_POS_LEFT;
     private FrameLayout slidePanelContainer;
     private TvScrollView slideScrollView;
@@ -699,7 +703,15 @@ public class QuickSettingsActivity extends Activity {
         });
 
         headerRow.addView(settingsBtn, new LinearLayout.LayoutParams(hdrBtnSz, hdrBtnSz));
+        headerRowView = headerRow;
         mainCard.addView(headerRow, llp(-1, -2, dp(2), dp(1), 0, dp(16)));
+
+        // ================= OPTIONAL TOP MUSIC PLAYER SLOT (BETWEEN DATE & TIME AND TILES) =================
+        topInlineMediaContainer = new FrameLayout(this);
+        topInlineMediaContainer.setClipChildren(false);
+        topInlineMediaContainer.setClipToPadding(false);
+        topInlineMediaContainer.setVisibility(View.GONE);
+        mainCard.addView(topInlineMediaContainer, llp(-1, -2, 0, 0, 0, dp(10)));
 
         // ================= ROW 1: WI-FI & BLUETOOTH TILES =================
         int tileH = sdpH(54);
@@ -946,29 +958,33 @@ public class QuickSettingsActivity extends Activity {
                 && launcherSettingsTile.getVisibility() == View.VISIBLE;
 
         boolean hasMediaPlayer = prefShowMusicPlayer && mediaPlayerView != null;
+        boolean musicTop = hasMediaPlayer && MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition);
         boolean musicInside = hasMediaPlayer && MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
-        boolean musicLeft = hasMediaPlayer && !musicInside && leftColumn != null && leftColumn.getVisibility() == View.VISIBLE;
+        boolean musicEmbedded = musicTop || musicInside;
+        boolean musicLeft = hasMediaPlayer && !musicEmbedded && leftColumn != null && leftColumn.getVisibility() == View.VISIBLE;
 
         int leftMediaTargetId = (musicLeft && mediaPlayerView.getDefaultFocusTarget() != null)
                 ? mediaPlayerView.getDefaultFocusTarget().getId()
                 : View.NO_ID;
-        int insideMediaTopLeftId = (musicInside && mediaPlayerView.getTopLeftFocusTarget() != null)
+        int embeddedMediaTopLeftId = (musicEmbedded && mediaPlayerView.getTopLeftFocusTarget() != null)
                 ? mediaPlayerView.getTopLeftFocusTarget().getId()
                 : View.NO_ID;
-        int insideMediaTopRightId = (musicInside && mediaPlayerView.getTopRightFocusTarget() != null)
+        int embeddedMediaTopRightId = (musicEmbedded && mediaPlayerView.getTopRightFocusTarget() != null)
                 ? mediaPlayerView.getTopRightFocusTarget().getId()
-                : insideMediaTopLeftId;
-        int insideMediaBottomId = (musicInside && mediaPlayerView.getBottomFocusTarget() != null)
+                : embeddedMediaTopLeftId;
+        int embeddedMediaBottomId = (musicEmbedded && mediaPlayerView.getBottomFocusTarget() != null)
                 ? mediaPlayerView.getBottomFocusTarget().getId()
                 : View.NO_ID;
 
         if (googleTvQsBtn != null) {
-            googleTvQsBtn.setNextFocusDownId(wifiTile.getId());
+            googleTvQsBtn.setNextFocusDownId(
+                    (musicTop && embeddedMediaTopLeftId != View.NO_ID) ? embeddedMediaTopLeftId : wifiTile.getId());
             googleTvQsBtn.setNextFocusRightId(settingsBtn.getId());
             googleTvQsBtn.setNextFocusLeftId(leftMediaTargetId != View.NO_ID ? leftMediaTargetId : googleTvQsBtn.getId());
         }
 
-        settingsBtn.setNextFocusDownId(btTile.getId());
+        settingsBtn.setNextFocusDownId(
+                (musicTop && embeddedMediaTopRightId != View.NO_ID) ? embeddedMediaTopRightId : btTile.getId());
         settingsBtn.setNextFocusLeftId(googleTvQsBtn != null ? googleTvQsBtn.getId() : wifiTile.getId());
         settingsBtn.setNextFocusRightId(settingsBtn.getId());
 
@@ -978,14 +994,21 @@ public class QuickSettingsActivity extends Activity {
                 : null;
         int notifTargetId = firstNotifView != null ? firstNotifView.getId() : View.NO_ID;
 
+        int wifiUpId = (musicTop && embeddedMediaBottomId != View.NO_ID)
+                ? embeddedMediaBottomId
+                : (googleTvQsBtn != null ? googleTvQsBtn.getId() : settingsBtn.getId());
+        int btUpId = (musicTop && embeddedMediaBottomId != View.NO_ID)
+                ? embeddedMediaBottomId
+                : settingsBtn.getId();
+
         wifiTile.setNextFocusRightId(btTile.getId());
         wifiTile.setNextFocusDownId(sleepTile.getId());
-        wifiTile.setNextFocusUpId(googleTvQsBtn != null ? googleTvQsBtn.getId() : settingsBtn.getId());
+        wifiTile.setNextFocusUpId(wifiUpId);
         wifiTile.setNextFocusLeftId(leftMediaTargetId != View.NO_ID ? leftMediaTargetId : wifiTile.getId());
 
         btTile.setNextFocusLeftId(wifiTile.getId());
         btTile.setNextFocusDownId(screensaverTile.getId());
-        btTile.setNextFocusUpId(settingsBtn.getId());
+        btTile.setNextFocusUpId(btUpId);
         btTile.setNextFocusRightId(btTile.getId());
 
         sleepTile.setNextFocusUpId(wifiTile.getId());
@@ -998,8 +1021,8 @@ public class QuickSettingsActivity extends Activity {
         screensaverTile.setNextFocusDownId(showLauncherTile ? launcherSettingsTile.getId() : audioTile.getId());
         screensaverTile.setNextFocusRightId(screensaverTile.getId());
 
-        int audioDownId = musicInside && insideMediaTopLeftId != View.NO_ID
-                ? insideMediaTopLeftId
+        int audioDownId = musicInside && embeddedMediaTopLeftId != View.NO_ID
+                ? embeddedMediaTopLeftId
                 : (notifTargetId != View.NO_ID ? notifTargetId : audioTile.getId());
         audioTile.setNextFocusUpId(sleepTile.getId());
         audioTile.setNextFocusRightId(showLauncherTile ? launcherSettingsTile.getId() : audioTile.getId());
@@ -1007,7 +1030,13 @@ public class QuickSettingsActivity extends Activity {
         audioTile.setNextFocusLeftId(leftMediaTargetId != View.NO_ID ? leftMediaTargetId : audioTile.getId());
 
         if (mediaPlayerView != null) {
-            if (musicInside) {
+            if (musicTop) {
+                mediaPlayerView.wireRightFocusTargets(View.NO_ID, View.NO_ID, View.NO_ID);
+                mediaPlayerView.wireUpFocusTargets(
+                        googleTvQsBtn != null ? googleTvQsBtn.getId() : settingsBtn.getId(),
+                        settingsBtn.getId());
+                mediaPlayerView.wireDownFocusTarget(wifiTile.getId());
+            } else if (musicInside) {
                 mediaPlayerView.wireRightFocusTargets(View.NO_ID, View.NO_ID, View.NO_ID);
                 mediaPlayerView.wireUpFocusTargets(audioTile.getId(),
                         showLauncherTile ? launcherSettingsTile.getId() : audioTile.getId());
@@ -1019,18 +1048,18 @@ public class QuickSettingsActivity extends Activity {
             }
         }
         if (notificationsCardView != null) {
-            int notifUpId = (musicInside && insideMediaBottomId != View.NO_ID)
-                    ? insideMediaBottomId
+            int notifUpId = (musicInside && embeddedMediaBottomId != View.NO_ID)
+                    ? embeddedMediaBottomId
                     : audioTile.getId();
-            int clearUpId = (musicInside && insideMediaBottomId != View.NO_ID)
-                    ? insideMediaBottomId
+            int clearUpId = (musicInside && embeddedMediaBottomId != View.NO_ID)
+                    ? embeddedMediaBottomId
                     : (showLauncherTile ? launcherSettingsTile.getId() : audioTile.getId());
             notificationsCardView.wireFocusTargets(notifUpId, clearUpId, leftMediaTargetId);
         }
 
         if (launcherSettingsTile != null) {
-            int launcherDownId = musicInside && insideMediaTopRightId != View.NO_ID
-                    ? insideMediaTopRightId
+            int launcherDownId = musicInside && embeddedMediaTopRightId != View.NO_ID
+                    ? embeddedMediaTopRightId
                     : (notifTargetId != View.NO_ID ? notifTargetId : launcherSettingsTile.getId());
             launcherSettingsTile.setNextFocusUpId(screensaverTile.getId());
             launcherSettingsTile.setNextFocusLeftId(audioTile.getId());
@@ -1112,32 +1141,52 @@ public class QuickSettingsActivity extends Activity {
     }
 
     private boolean isLeftMediaPlayerVisible() {
-        return prefShowMusicPlayer && !MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
+        return prefShowMusicPlayer && MainActivity.QS_MUSIC_POS_LEFT.equals(prefMusicPosition);
     }
 
     /**
      * Applies Home Settings Quick Panel visibility & placement preferences:
      * - Show/hide TV Notifications
      * - Show/hide Material You Music Player
-     * - Music Player placement ("left" floating card vs "inside" unified scrollable Quick Settings)
+     * - Music Player placement ("left", "top" between Date & Time and tiles, or "inside" between tiles & notifications)
+     * - Album art background vs solid card with left-side album art, plus progress bar & timestamp visibility
      */
     private void applyQuickSettingsLayoutPrefs() {
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
         prefShowNotifications = sp.getBoolean(MainActivity.PREF_QS_SHOW_NOTIFICATIONS, true);
         prefShowMusicPlayer = sp.getBoolean(MainActivity.PREF_QS_SHOW_MUSIC_PLAYER, true);
         prefCompactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
+        prefMusicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
+        prefMusicShowProgress = sp.getBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
         String rawPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
-        prefMusicPosition = MainActivity.QS_MUSIC_POS_INSIDE.equals(rawPos)
-                ? MainActivity.QS_MUSIC_POS_INSIDE
-                : MainActivity.QS_MUSIC_POS_LEFT;
+        if (MainActivity.QS_MUSIC_POS_TOP.equals(rawPos)) {
+            prefMusicPosition = MainActivity.QS_MUSIC_POS_TOP;
+        } else if (MainActivity.QS_MUSIC_POS_INSIDE.equals(rawPos)) {
+            prefMusicPosition = MainActivity.QS_MUSIC_POS_INSIDE;
+        } else {
+            prefMusicPosition = MainActivity.QS_MUSIC_POS_LEFT;
+        }
 
+        boolean musicTop = prefShowMusicPlayer && MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition);
         boolean musicInside = prefShowMusicPlayer && MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
-        boolean musicLeft = prefShowMusicPlayer && !musicInside;
+        boolean musicEmbedded = musicTop || musicInside;
+        boolean musicLeft = prefShowMusicPlayer && !musicEmbedded;
 
         if (mediaPlayerView != null) {
-            mediaPlayerView.setEmbeddedInsideQuickSettings(musicInside);
+            mediaPlayerView.setEmbeddedInsideQuickSettings(musicEmbedded);
             mediaPlayerView.setCompactMode(prefCompactMusic);
-            if (musicInside && inlineMediaContainer != null) {
+            mediaPlayerView.setAlbumArtBackground(prefMusicArtBg);
+            mediaPlayerView.setShowProgressBar(prefMusicShowProgress);
+            if (musicTop && topInlineMediaContainer != null) {
+                if (mediaPlayerView.getParent() != topInlineMediaContainer) {
+                    if (mediaPlayerView.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) mediaPlayerView.getParent()).removeView(mediaPlayerView);
+                    }
+                    topInlineMediaContainer.addView(mediaPlayerView,
+                            new FrameLayout.LayoutParams(-1, mediaPlayerView.getRecommendedHeightPx()));
+                }
+                mediaPlayerView.setVisibility(View.VISIBLE);
+            } else if (musicInside && inlineMediaContainer != null) {
                 if (mediaPlayerView.getParent() != inlineMediaContainer) {
                     if (mediaPlayerView.getParent() instanceof ViewGroup) {
                         ((ViewGroup) mediaPlayerView.getParent()).removeView(mediaPlayerView);
@@ -1160,6 +1209,17 @@ public class QuickSettingsActivity extends Activity {
             }
         }
 
+        if (headerRowView != null && headerRowView.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams hlp = (LinearLayout.LayoutParams) headerRowView.getLayoutParams();
+            int wantedBottom = musicTop ? dp(10) : dp(16);
+            if (hlp.bottomMargin != wantedBottom) {
+                hlp.bottomMargin = wantedBottom;
+                headerRowView.setLayoutParams(hlp);
+            }
+        }
+        if (topInlineMediaContainer != null) {
+            topInlineMediaContainer.setVisibility(musicTop ? View.VISIBLE : View.GONE);
+        }
         if (inlineMediaDivider != null) {
             inlineMediaDivider.setVisibility(musicInside ? View.VISIBLE : View.GONE);
         }
@@ -1176,7 +1236,7 @@ public class QuickSettingsActivity extends Activity {
         }
         if (notificationsCardView != null) {
             notificationsCardView.setVisibility(prefShowNotifications ? View.VISIBLE : View.GONE);
-            notificationsCardView.setEmbeddedInScrollablePanel(musicInside && prefShowNotifications);
+            notificationsCardView.setEmbeddedInScrollablePanel(musicEmbedded && prefShowNotifications);
         }
         if (mainCardScrollView != null) {
             mainCardScrollView.setMaxHeightPx(computeMainCardMaxHeightPx());
@@ -4179,6 +4239,8 @@ public class QuickSettingsActivity extends Activity {
         boolean showNotifs = sp.getBoolean(MainActivity.PREF_QS_SHOW_NOTIFICATIONS, true);
         boolean showMusic = sp.getBoolean(MainActivity.PREF_QS_SHOW_MUSIC_PLAYER, true);
         boolean compactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
+        boolean musicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
+        boolean musicShowProgress = sp.getBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
         String musicPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
 
         addPanelSectionHeader("QUICK SETTINGS PANEL");
@@ -4216,9 +4278,14 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowQsMusic);
         focusableRows.add(rowQsMusic);
 
-        String musicPosLabel = MainActivity.QS_MUSIC_POS_INSIDE.equals(musicPos)
-                ? "Inside Quick Settings (Between Tiles & Notifications)"
-                : "Left of Quick Panel (Default)";
+        String musicPosLabel;
+        if (MainActivity.QS_MUSIC_POS_TOP.equals(musicPos)) {
+            musicPosLabel = "Top of Quick Settings (Below Date & Time)";
+        } else if (MainActivity.QS_MUSIC_POS_INSIDE.equals(musicPos)) {
+            musicPosLabel = "Inside Quick Settings (Between Tiles & Notifications)";
+        } else {
+            musicPosLabel = "Left of Quick Panel (Default)";
+        }
         View rowMusicPos = createPanelRow(
                 R.drawable.ic_launcher_tune,
                 "Music Player Position",
@@ -4249,6 +4316,40 @@ public class QuickSettingsActivity extends Activity {
         rowCompactMusic.setTag("qs_music_compact");
         slideContentLayout.addView(rowCompactMusic);
         focusableRows.add(rowCompactMusic);
+
+        View rowMusicArtBg = createTogglePanelRow(
+                R.drawable.ic_wallpaper,
+                "Album Art as Background",
+                musicArtBg ? "Blurred album art fills player card" : "Solid card with album art on left",
+                musicArtBg,
+                () -> {
+                    lastHomeSettingsFocusedTag = "qs_music_art_bg";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, !musicArtBg).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowMusicArtBg.setTag("qs_music_art_bg");
+        slideContentLayout.addView(rowMusicArtBg);
+        focusableRows.add(rowMusicArtBg);
+
+        View rowMusicProgress = createTogglePanelRow(
+                R.drawable.ic_music_note,
+                "Show Progress Bar & Time",
+                musicShowProgress ? "Seek bar and elapsed/total time visible" : "Progress bar and timestamps hidden",
+                musicShowProgress,
+                () -> {
+                    lastHomeSettingsFocusedTag = "qs_music_progress";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, !musicShowProgress).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowMusicProgress.setTag("qs_music_progress");
+        slideContentLayout.addView(rowMusicProgress);
+        focusableRows.add(rowMusicProgress);
 
         addPanelSectionHeader("REMOTE BUTTONS");
         View rowRemoteVisual = createPanelRow(
@@ -4796,7 +4897,8 @@ public class QuickSettingsActivity extends Activity {
 
         String[][] options = {
                 {MainActivity.QS_MUSIC_POS_LEFT, "Left of Quick Panel (Default)", "Floating Material You card beside Quick Settings"},
-                {MainActivity.QS_MUSIC_POS_INSIDE, "Inside Quick Settings", "Placed between tiles & notifications; whole panel scrolls"}
+                {MainActivity.QS_MUSIC_POS_TOP, "Top of Quick Settings", "Placed between Date & Time and Wi-Fi / Bluetooth tiles"},
+                {MainActivity.QS_MUSIC_POS_INSIDE, "Between Tiles & Notifications", "Placed below tiles & above notifications; whole panel scrolls"}
         };
 
         List<View> rows = new ArrayList<>();

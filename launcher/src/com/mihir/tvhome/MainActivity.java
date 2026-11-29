@@ -137,6 +137,8 @@ public class MainActivity extends Activity {
     static final String PREF_QS_SHOW_MUSIC_PLAYER = "qs_show_music_player";
     static final String PREF_QS_MUSIC_POSITION = "qs_music_position";
     static final String PREF_QS_MUSIC_COMPACT = "qs_music_compact";
+    static final String PREF_QS_MUSIC_ART_BG = "qs_music_art_bg";
+    static final String PREF_QS_MUSIC_SHOW_PROGRESS = "qs_music_show_progress";
     static final String PREF_SHOW_RAM_CLEANER = "show_ram_cleaner";
     static final String PREF_WALLPAPER_MODE = "wallpaper_mode";
     static final String PREF_WALLPAPER_STATIC_NAME = "wallpaper_static_name";
@@ -150,6 +152,7 @@ public class MainActivity extends Activity {
     static final String VIRTUAL_PKG_BOOST_RAM = "__tvhome_boost_ram__";
     static final int REQ_PICK_WALLPAPER = 4102;
     static final String QS_MUSIC_POS_LEFT = "left";
+    static final String QS_MUSIC_POS_TOP = "top";
     static final String QS_MUSIC_POS_INSIDE = "inside";
     private final Runnable autoScreensaverRunnable = this::triggerIdleScreensaver;
 
