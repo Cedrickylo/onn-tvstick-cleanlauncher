@@ -37,6 +37,7 @@ public final class RemoteActions {
     public static final String ACTION_SYSTEM_DEFAULT = "system_default";
     public static final String ACTION_QUICK_SETTINGS = "quick_settings";
     public static final String ACTION_GOOGLE_TV_QS = "google_tv_qs";
+    public static final String ACTION_GOOGLE_TV_HOME = "google_tv_home";
     public static final String ACTION_WIFI_PANEL = "wifi_panel";
     public static final String ACTION_BLUETOOTH_PANEL = "bluetooth_panel";
     public static final String ACTION_AUDIO_OUTPUT = "audio_output";
@@ -110,6 +111,7 @@ public final class RemoteActions {
         }
         if (ACTION_QUICK_SETTINGS.equals(target)) return "Quick Settings";
         if (ACTION_GOOGLE_TV_QS.equals(target)) return "Google TV Panel";
+        if (ACTION_GOOGLE_TV_HOME.equals(target)) return "Google TV Home";
         if (ACTION_WIFI_PANEL.equals(target)) return "Wi-Fi Panel";
         if (ACTION_BLUETOOTH_PANEL.equals(target)) return "Bluetooth Panel";
         if (ACTION_AUDIO_OUTPUT.equals(target)) return "Audio Output";
@@ -152,6 +154,7 @@ public final class RemoteActions {
         }
         actions.add(new ActionItem(ACTION_QUICK_SETTINGS, "Quick Settings", "Open launcher control center", false, R.drawable.ic_launcher_tune, null));
         actions.add(new ActionItem(ACTION_GOOGLE_TV_QS, "Google TV Panel", "Open native Google TV quick settings", false, R.drawable.ic_gtv_quick_settings, null));
+        actions.add(new ActionItem(ACTION_GOOGLE_TV_HOME, "Google TV Home", "Open stock Google TV home screen", false, R.drawable.ic_google_tv_home, null));
         actions.add(new ActionItem(ACTION_WIFI_PANEL, "Wi-Fi Panel", "Open Wi-Fi networks & status", false, R.drawable.ic_wifi, null));
         actions.add(new ActionItem(ACTION_BLUETOOTH_PANEL, "Bluetooth Panel", "Manage remotes & accessories", false, R.drawable.ic_bluetooth, null));
         actions.add(new ActionItem(ACTION_AUDIO_OUTPUT, "Audio Output", "Switch TV speakers & Bluetooth audio", false, R.drawable.ic_headphones, null));
@@ -247,6 +250,10 @@ public final class RemoteActions {
             if (!KeyInterceptorService.openGoogleTvQuickSettings()) {
                 Toast.makeText(ctx, "Enable TV Home Accessibility to open Google TV Panel", Toast.LENGTH_SHORT).show();
             }
+            return;
+        }
+        if (ACTION_GOOGLE_TV_HOME.equals(target)) {
+            KeyInterceptorService.openGoogleTvHome(ctx);
             return;
         }
         if (ACTION_WIFI_PANEL.equals(target)) {

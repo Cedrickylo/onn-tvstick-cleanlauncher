@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
     static final String PREF_QS_MUSIC_HIDE_IDLE = "qs_music_hide_idle";
     static final String PREF_DISABLE_PAGE_TRANSITIONS = "disable_page_transitions";
     static final String PREF_SHOW_RAM_CLEANER = "show_ram_cleaner";
+    static final String PREF_SHOW_GTV_HOME_APP = "show_gtv_home_app";
     static final String PREF_WALLPAPER_MODE = "wallpaper_mode";
     static final String PREF_WALLPAPER_STATIC_NAME = "wallpaper_static_name";
     static final String PREF_WALLPAPER_CUSTOM_PATH = "wallpaper_custom_path";
@@ -155,6 +156,7 @@ public class MainActivity extends Activity {
     static final String WALL_MODE_SOLID = "solid_color";
     static final int DEFAULT_WALLPAPER_SOLID_COLOR = 0xFF0E131D;
     static final String VIRTUAL_PKG_BOOST_RAM = "__tvhome_boost_ram__";
+    static final String VIRTUAL_PKG_GOOGLE_TV_HOME = "__tvhome_google_tv_home__";
     static final int REQ_PICK_WALLPAPER = 4102;
     static final String QS_MUSIC_POS_LEFT = "left";
     static final String QS_MUSIC_POS_TOP = "top";
@@ -304,6 +306,8 @@ public class MainActivity extends Activity {
         backPressedInside = false;
         centerPressedInside = false;
         lastResumedAtMs = SystemClock.uptimeMillis();
+        KeyInterceptorService.clearGoogleTvHomeSession();
+        AmbientMediaBridge.init(this);
         updateClock();
         updateWifi();
         if (!homeMediaListening) {
@@ -1306,6 +1310,18 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {}
 
+        SharedPreferences prefs = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
+        if (prefs.getBoolean(PREF_SHOW_GTV_HOME_APP, true) && isGoogleTvLauncherInstalled(pm)) {
+            App gtvApp = new App();
+            gtvApp.pkg = VIRTUAL_PKG_GOOGLE_TV_HOME;
+            gtvApp.label = "Google TV Home";
+            gtvApp.isBanner = true;
+            gtvApp.isLightEdge = false;
+            gtvApp.color = 0xFF2563EB;
+            gtvApp.art = createGoogleTvHomeBannerDrawable(this);
+            byPkg.put(gtvApp.pkg, gtvApp);
+        }
+
         // Preserve uncommitted in-memory edits while in Edit/Move/Swap Mode
         if (!isEditMode) {
             loadDockSlots(byPkg);
@@ -1815,6 +1831,72 @@ public class MainActivity extends Activity {
         };
     }
 
+    static boolean isGoogleTvLauncherInstalled(PackageManager pm) {
+        if (pm == null) return false;
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo("com.google.android.apps.tv.launcherx", 0);
+            return ai != null && ai.enabled;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    static Drawable createGoogleTvHomeBannerDrawable(Context ctx) {
+        final Drawable tvIcon = ctx.getDrawable(R.drawable.ic_google_tv_home);
+        return new Drawable() {
+            private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            public void draw(Canvas canvas) {
+                Rect b = getBounds();
+                int w = b.width();
+                int h = b.height();
+                if (w <= 0 || h <= 0) return;
+
+                bgPaint.setShader(new LinearGradient(
+                        0, 0, w, h,
+                        new int[]{0xFF0E172A, 0xFF172B4D, 0xFF1D4ED8},
+                        null,
+                        Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(b, bgPaint);
+
+                float cx = w * 0.22f;
+                float cy = h * 0.50f;
+                float r = h * 0.26f;
+                ringPaint.setColor(0x28FFFFFF);
+                canvas.drawCircle(cx, cy, r, ringPaint);
+
+                if (tvIcon != null) {
+                    int ir = Math.round(r * 0.62f);
+                    tvIcon.setTint(0xFF93C5FD);
+                    tvIcon.setBounds(Math.round(cx - ir), Math.round(cy - ir),
+                            Math.round(cx + ir), Math.round(cy + ir));
+                    tvIcon.draw(canvas);
+                }
+
+                titlePaint.setColor(Color.WHITE);
+                titlePaint.setTextSize(h * 0.185f);
+                titlePaint.setTypeface(Typeface.create("sans-serif-bold", Typeface.BOLD));
+
+                subPaint.setColor(0xCCBFDBFE);
+                subPaint.setTextSize(h * 0.11f);
+                subPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+
+                float tx = w * 0.39f;
+                canvas.drawText("Google TV", tx, cy - h * 0.02f, titlePaint);
+                canvas.drawText("Home Screen", tx, cy + h * 0.16f, subPaint);
+            }
+
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(ColorFilter colorFilter) {}
+            @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+        };
+    }
+
     static boolean isApplicationArchived(ApplicationInfo info) {
         if (info == null) return false;
         try {
@@ -1861,6 +1943,10 @@ public class MainActivity extends Activity {
         if (app == null) return;
         if (VIRTUAL_PKG_BOOST_RAM.equals(app.pkg)) {
             RemoteActions.boostRam(this);
+            return;
+        }
+        if (VIRTUAL_PKG_GOOGLE_TV_HOME.equals(app.pkg)) {
+            KeyInterceptorService.openGoogleTvHome(this);
             return;
         }
         if (app.component == null) {
@@ -1926,6 +2012,65 @@ public class MainActivity extends Activity {
             dlg.setOnDismissListener(d -> { if (activeDialog == dlg) activeDialog = null; });
             dlg.show();
             runBtn.requestFocus();
+            return;
+        }
+        if (VIRTUAL_PKG_GOOGLE_TV_HOME.equals(app.pkg)) {
+            closeActiveMenu();
+            Dialog dlg = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+            Window win = dlg.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawableResource(android.R.color.transparent);
+                win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+            FrameLayout backdrop = new FrameLayout(this);
+            backdrop.setBackgroundColor(0xEB14171D);
+            backdrop.setClickable(true);
+            backdrop.setOnClickListener(v -> dlg.dismiss());
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            TextView primaryBtn = contextMenuPill(inDock ? "Move" : "Add to Favorites", () -> {
+                dlg.dismiss();
+                if (inDock) {
+                    startSingleDockMove(dockSlotIdx);
+                } else {
+                    handleAddAppToFavorites(app);
+                }
+            });
+            TextView openBtn = contextMenuPill("Open Google TV Home", () -> {
+                dlg.dismiss();
+                KeyInterceptorService.openGoogleTvHome(this);
+            });
+            TextView secondaryBtn = contextMenuPill(inDock ? "Remove from Favorites" : "Hide from Apps", () -> {
+                dlg.dismiss();
+                if (inDock && dockSlotIdx >= 0 && dockSlotIdx < DOCK_SLOT_COUNT) {
+                    dockSlots[dockSlotIdx] = "";
+                    saveDockSlots();
+                    pendingFocusDockSlot = dockSlotIdx;
+                    buildApps();
+                } else {
+                    getSharedPreferences("tvhome_prefs", MODE_PRIVATE).edit()
+                            .putBoolean(PREF_SHOW_GTV_HOME_APP, false).apply();
+                    Toast.makeText(this, "Hidden — re-enable anytime in Home Settings", Toast.LENGTH_SHORT).show();
+                    buildApps();
+                }
+            });
+            row.addView(primaryBtn, llp(dp(290), dp(48), 0, 0, 0, dp(12)));
+            row.addView(openBtn, llp(dp(290), dp(48), 0, 0, 0, dp(12)));
+            row.addView(secondaryBtn, llp(dp(290), dp(48), 0, 0, 0, 0));
+            primaryBtn.setNextFocusUpId(primaryBtn.getId());
+            primaryBtn.setNextFocusDownId(openBtn.getId());
+            openBtn.setNextFocusUpId(primaryBtn.getId());
+            openBtn.setNextFocusDownId(secondaryBtn.getId());
+            secondaryBtn.setNextFocusUpId(openBtn.getId());
+            secondaryBtn.setNextFocusDownId(secondaryBtn.getId());
+            backdrop.addView(row, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            dlg.setContentView(backdrop, new ViewGroup.LayoutParams(-1, -1));
+            activeDialog = dlg;
+            dlg.setOnDismissListener(d -> { if (activeDialog == dlg) activeDialog = null; });
+            dlg.show();
+            primaryBtn.requestFocus();
             return;
         }
         closeActiveMenu();

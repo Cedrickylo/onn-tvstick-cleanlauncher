@@ -33,6 +33,7 @@ public class MediaMonitorService extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         sInstance = this;
+        AmbientMediaBridge.init(this);
         notifyListeners();
     }
 
@@ -80,6 +81,10 @@ public class MediaMonitorService extends NotificationListenerService {
     }
 
     private static void notifyListeners() {
+        MediaMonitorService inst = sInstance;
+        if (inst != null) {
+            AmbientMediaBridge.onNotificationsUpdated(inst);
+        }
         sMainHandler.post(() -> {
             for (NotificationsListener l : sListeners) {
                 try {
@@ -87,6 +92,37 @@ public class MediaMonitorService extends NotificationListenerService {
                 } catch (Exception ignored) {}
             }
         });
+    }
+
+    /** Returns the most recent active transport/media notification for `pkg`, or null if none. */
+    public static StatusBarNotification getMediaNotificationForPackage(String pkg) {
+        MediaMonitorService inst = sInstance;
+        if (inst == null || pkg == null || pkg.isEmpty()) return null;
+        StatusBarNotification[] active;
+        try {
+            active = inst.getActiveNotifications();
+        } catch (Exception e) {
+            return null;
+        }
+        if (active == null) return null;
+        StatusBarNotification best = null;
+        for (StatusBarNotification sbn : active) {
+            if (sbn == null || sbn.getNotification() == null) continue;
+            if (!pkg.equals(sbn.getPackageName())) continue;
+            Notification n = sbn.getNotification();
+            Bundle extras = n.extras;
+            String template = extras != null ? extras.getString(Notification.EXTRA_TEMPLATE) : null;
+            boolean isMedia = Notification.CATEGORY_TRANSPORT.equals(n.category)
+                    || (extras != null && extras.getParcelable(Notification.EXTRA_MEDIA_SESSION) != null)
+                    || (template != null && template.contains("MediaStyle"));
+            if (!isMedia && (extras == null || extras.getCharSequence(Notification.EXTRA_TITLE) == null)) {
+                continue;
+            }
+            if (best == null || sbn.getPostTime() > best.getPostTime()) {
+                best = sbn;
+            }
+        }
+        return best;
     }
 
     /**

@@ -45,6 +45,9 @@
         <package android:name="com.viu.tv" />
         <package android:name="com.google.android.youtube.tvmusic" />
         <package android:name="org.localsend.localsend_app" />
+        <package android:name="com.google.android.apps.tv.launcherx" />
+        <package android:name="com.google.android.apps.tv.dreamx" />
+        <package android:name="com.music.bitchord.tv" />
     </queries>
 
     <application

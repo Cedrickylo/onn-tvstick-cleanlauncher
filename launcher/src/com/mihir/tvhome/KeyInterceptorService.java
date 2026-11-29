@@ -3,10 +3,13 @@ package com.mihir.tvhome;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -14,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -25,11 +29,22 @@ public class KeyInterceptorService extends AccessibilityService {
     private long lastQsRedirectMs = 0L;
     private static volatile long allowGoogleTvQsUntilMs = 0L;
     private static volatile boolean googleTvQsSessionActive = false;
+    private static volatile long allowGoogleTvHomeUntilMs = 0L;
+    private static volatile boolean googleTvHomeSessionActive = false;
     private boolean homeLongPressTriggered = false;
     private boolean homePressedDuringDream = false;
 
     private volatile boolean isDreamActive = false;
     private boolean isDreamReceiverRegistered = false;
+
+    private void updateDreamState(boolean active, String reason) {
+        boolean changed = (isDreamActive != active);
+        isDreamActive = active;
+        if (changed) {
+            android.util.Log.i("TVKey", "Dream state -> " + active + " (" + reason + ")");
+            AmbientMediaBridge.onDreamStateChanged(this, active);
+        }
+    }
 
     private final BroadcastReceiver dreamStateReceiver = new BroadcastReceiver() {
         @Override
@@ -37,11 +52,9 @@ public class KeyInterceptorService extends AccessibilityService {
             if (intent == null) return;
             String action = intent.getAction();
             if (Intent.ACTION_DREAMING_STARTED.equals(action)) {
-                isDreamActive = true;
-                android.util.Log.i("TVKey", "Dream started broadcast received");
+                updateDreamState(true, "ACTION_DREAMING_STARTED");
             } else if (Intent.ACTION_DREAMING_STOPPED.equals(action)) {
-                isDreamActive = false;
-                android.util.Log.i("TVKey", "Dream stopped broadcast received");
+                updateDreamState(false, "ACTION_DREAMING_STOPPED");
             }
         }
     };
@@ -87,6 +100,7 @@ public class KeyInterceptorService extends AccessibilityService {
         }
 
         // If booted into stock Google TV launcher before service connected, switch to tvhome.
+        AmbientMediaBridge.init(this);
         handler.post(this::redirectIfStockHomeVisible);
         handler.postDelayed(this::redirectIfStockHomeVisible, 250);
     }
@@ -99,7 +113,7 @@ public class KeyInterceptorService extends AccessibilityService {
                 CharSequence clsCs = root.getClassName();
                 String cls = clsCs != null ? clsCs.toString() : "";
                 if (isDreamPackage(pkg)) {
-                    isDreamActive = true;
+                    updateDreamState(true, "redirectIfStockHomeVisible:" + pkg);
                 } else {
                     checkAndEnforceCustomLauncher(pkg, cls, true);
                 }
@@ -125,6 +139,71 @@ public class KeyInterceptorService extends AccessibilityService {
             return sInstance.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
         }
         return false;
+    }
+
+    public static boolean isDreamCurrentlyActive() {
+        KeyInterceptorService inst = sInstance;
+        return inst != null && inst.isDreamCurrentlyShowing();
+    }
+
+    public static void clearGoogleTvHomeSession() {
+        if (SystemClock.uptimeMillis() > allowGoogleTvHomeUntilMs) {
+            googleTvHomeSessionActive = false;
+            allowGoogleTvHomeUntilMs = 0L;
+        }
+    }
+
+    /**
+     * Opens the stock Google TV Home screen (`com.google.android.apps.tv.launcherx`) explicitly
+     * from TV Home / Remote Actions, keeping a session flag active until the user presses HOME
+     * or returns to TV Home so KeyInterceptorService does not immediately bounce back.
+     */
+    public static boolean openGoogleTvHome(Context ctx) {
+        if (ctx == null) return false;
+        googleTvHomeSessionActive = true;
+        allowGoogleTvHomeUntilMs = SystemClock.uptimeMillis() + 6000L;
+        QuickSettingsActivity.closeIfOpen();
+
+        PackageManager pm = ctx.getPackageManager();
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo("com.google.android.apps.tv.launcherx", 0);
+            if (!ai.enabled) {
+                googleTvHomeSessionActive = false;
+                allowGoogleTvHomeUntilMs = 0L;
+                Toast.makeText(ctx, "Google TV Home is disabled", Toast.LENGTH_SHORT).show();
+                return false;
+            }
+        } catch (Exception e) {
+            googleTvHomeSessionActive = false;
+            allowGoogleTvHomeUntilMs = 0L;
+            Toast.makeText(ctx, "Google TV Home is not installed", Toast.LENGTH_SHORT).show();
+            return false;
+        }
+
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        home.setPackage("com.google.android.apps.tv.launcherx");
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try {
+            ctx.startActivity(home);
+            return true;
+        } catch (Exception e) {
+            try {
+                Intent explicit = new Intent(Intent.ACTION_MAIN);
+                explicit.addCategory(Intent.CATEGORY_HOME);
+                explicit.setComponent(new ComponentName(
+                        "com.google.android.apps.tv.launcherx",
+                        "com.google.android.apps.tv.launcherx.home.HomeActivity"));
+                explicit.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                ctx.startActivity(explicit);
+                return true;
+            } catch (Exception e2) {
+                googleTvHomeSessionActive = false;
+                allowGoogleTvHomeUntilMs = 0L;
+                Toast.makeText(ctx, "Unable to open Google TV Home", Toast.LENGTH_SHORT).show();
+                return false;
+            }
+        }
     }
 
     /**
@@ -196,7 +275,7 @@ public class KeyInterceptorService extends AccessibilityService {
 
     private void dismissDreamNow() {
         android.util.Log.i("TVKey", "Dismissing active screensaver via GLOBAL_ACTION_BACK");
-        isDreamActive = false;
+        updateDreamState(false, "dismissDreamNow");
         performGlobalAction(GLOBAL_ACTION_BACK);
     }
 
@@ -224,11 +303,17 @@ public class KeyInterceptorService extends AccessibilityService {
         String cls = clsCs != null ? clsCs.toString() : "";
 
         if (isDreamPackage(pkg) || cls.contains("DreamActivity") || cls.contains("Backdrop")) {
-            isDreamActive = true;
+            updateDreamState(true, "window:" + pkg);
             return;
         }
-        if (!"com.android.systemui".equals(pkg)) {
-            isDreamActive = false;
+        if (!"com.android.systemui".equals(pkg) && !isDreamTopWindow()) {
+            updateDreamState(false, "window:" + pkg);
+        }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && "com.mihir.tvhome".equals(pkg)
+                && cls.contains("MainActivity")
+                && SystemClock.uptimeMillis() > allowGoogleTvHomeUntilMs) {
+            googleTvHomeSessionActive = false;
         }
         if (!"com.google.android.apps.tv.launcherx".equals(pkg)
                 && !"com.android.systemui".equals(pkg)
@@ -260,6 +345,14 @@ public class KeyInterceptorService extends AccessibilityService {
                     || cls.contains("HomeActivity")
                     || cls.contains("LauncherActivity")
                     || cls.endsWith(".Home"));
+            if (googleTvHomeSessionActive || now <= allowGoogleTvHomeUntilMs) {
+                if (isDashboard) {
+                    googleTvQsSessionActive = true;
+                } else {
+                    googleTvHomeSessionActive = true;
+                }
+                return;
+            }
             if (isDashboard) {
                 if (googleTvQsSessionActive || now <= allowGoogleTvQsUntilMs) {
                     googleTvQsSessionActive = true;
@@ -357,6 +450,8 @@ public class KeyInterceptorService extends AccessibilityService {
                 homePressedDuringDream = false;
                 if (!homeLongPressTriggered) {
                     if (wasDream) {
+                        googleTvHomeSessionActive = false;
+                        allowGoogleTvHomeUntilMs = 0L;
                         dismissDreamNow();
                         handler.postDelayed(() -> {
                             // If MainActivity was already right behind the screensaver, leave its scroll/focus untouched!
@@ -412,6 +507,8 @@ public class KeyInterceptorService extends AccessibilityService {
 
     private void performShortHomeAction() {
         googleTvQsSessionActive = false;
+        googleTvHomeSessionActive = false;
+        allowGoogleTvHomeUntilMs = 0L;
         boolean closedQs = QuickSettingsActivity.closeIfOpen();
         if (MainActivity.isInForeground()) {
             MainActivity.handleHomeKey();

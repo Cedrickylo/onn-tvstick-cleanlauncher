@@ -1533,6 +1533,14 @@ public class QuickSettingsActivity extends Activity {
 
     private HomePreviewView.DockItem resolvePreviewDockItem(PackageManager pm, String pkg) {
         if (pkg == null || pkg.isEmpty()) return null;
+        if (MainActivity.VIRTUAL_PKG_GOOGLE_TV_HOME.equals(pkg)) {
+            HomePreviewView.DockItem item = new HomePreviewView.DockItem();
+            item.banner = true;
+            item.art = MainActivity.createGoogleTvHomeBannerDrawable(this);
+            item.archived = false;
+            item.label = "Google TV Home";
+            return item;
+        }
         try {
             Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg);
             List<ResolveInfo> list = pm.queryIntentActivities(q, 0);
@@ -4515,6 +4523,42 @@ public class QuickSettingsActivity extends Activity {
         rowRamCleaner.setTag("hs_ram_boost");
         slideContentLayout.addView(rowRamCleaner);
         focusableRows.add(rowRamCleaner);
+
+        boolean showGtvHomeApp = sp.getBoolean(MainActivity.PREF_SHOW_GTV_HOME_APP, true);
+        View rowGtvHomeApp = createTogglePanelRow(
+                R.drawable.ic_google_tv_home,
+                "Show \"Google TV\" in Apps",
+                showGtvHomeApp ? "Open stock Google TV home screen from All Apps" : "Hidden from All Apps grid",
+                showGtvHomeApp,
+                () -> {
+                    lastHomeSettingsFocusedTag = "hs_gtv_home_app";
+                    sp.edit().putBoolean(MainActivity.PREF_SHOW_GTV_HOME_APP, !showGtvHomeApp).apply();
+                    notifyMainActivityPrefsChanged();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowGtvHomeApp.setTag("hs_gtv_home_app");
+        slideContentLayout.addView(rowGtvHomeApp);
+        focusableRows.add(rowGtvHomeApp);
+
+        boolean ambientBridge = sp.getBoolean(AmbientMediaBridge.PREF_AMBIENT_MEDIA_BRIDGE, true);
+        View rowAmbientBridge = createTogglePanelRow(
+                R.drawable.ic_screensaver,
+                "Ambient Mode Media Bridge",
+                ambientBridge ? "Show BitChord TV & music apps in Google TV Ambient Mode" : "Only stock Google TV Ambient Mode apps",
+                ambientBridge,
+                () -> {
+                    lastHomeSettingsFocusedTag = "hs_ambient_bridge";
+                    sp.edit().putBoolean(AmbientMediaBridge.PREF_AMBIENT_MEDIA_BRIDGE, !ambientBridge).apply();
+                    AmbientMediaBridge.syncFromPrefs(this);
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowAmbientBridge.setTag("hs_ambient_bridge");
+        slideContentLayout.addView(rowAmbientBridge);
+        focusableRows.add(rowAmbientBridge);
 
         boolean disablePageTransitions = sp.getBoolean(MainActivity.PREF_DISABLE_PAGE_TRANSITIONS, false);
         View rowDisableTransitions = createTogglePanelRow(
