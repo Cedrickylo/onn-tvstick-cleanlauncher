@@ -615,6 +615,8 @@ public class MainActivity extends Activity {
         left.addView(greeting, llp(-2, -2, -dp(14), -dp(12), 0, -dp(12)));
 
         LinearLayout clockRow = new LinearLayout(this);
+        clockRow.setOrientation(LinearLayout.HORIZONTAL);
+        clockRow.setBaselineAligned(false);
         clockRow.setGravity(Gravity.BOTTOM);
         clockRow.setClipChildren(false);
         clockRow.setClipToPadding(false);
@@ -622,12 +624,12 @@ public class MainActivity extends Activity {
         clock.setIncludeFontPadding(false);
         clock.setPadding(dp(14), dp(14), dp(14), dp(14));
         clock.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
-        clockRow.addView(clock, llp(-2, -2, -dp(14), -dp(14), -dp(14), -dp(14)));
+        clockRow.addView(clock, llp(-2, -2, 0, 0, 0, 0));
         ampm = text(18, "sans-serif-bold", 0xCCFFFFFF);
         ampm.setPadding(dp(12), dp(12), dp(12), dp(12));
         ampm.setShadowLayer(dp(12), 0, dp(1), 0xB3000000);
-        clockRow.addView(ampm, llp(-2, -2, dp(8) - dp(12), -dp(12), -dp(12), dp(14) - dp(12)));
-        left.addView(clockRow, llp(-2, -2, 0, dp(2), 0, dp(2)));
+        clockRow.addView(ampm, llp(-2, -2, dp(8) - dp(14) - dp(12), 0, 0, dp(16)));
+        left.addView(clockRow, llp(-2, -2, -dp(14), dp(2) - dp(14), -dp(14), dp(2) - dp(14)));
 
         date = text(15, "sans-serif-bold", 0xEEFFFFFF);
         date.setSingleLine(true);

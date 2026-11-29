@@ -4062,9 +4062,7 @@ public class QuickSettingsActivity extends Activity {
             // Back inside Home Settings sub-pickers smoothly returns to the Home Settings slide-over drawer!
             if ("home_settings_screensaver".equals(currentActivePanel)
                     || "home_settings_wallpaper".equals(currentActivePanel)
-                    || "home_settings_music_pos".equals(currentActivePanel)
-                    || "home_settings_profile".equals(currentActivePanel)
-                    || "home_settings_livetv".equals(currentActivePanel)) {
+                    || "home_settings_music_pos".equals(currentActivePanel)) {
                 currentActivePanel = "home_settings";
                 View restore = refreshHomeSettingsUi(false);
                 if (restore != null) restore.post(restore::requestFocus);
@@ -4112,8 +4110,6 @@ public class QuickSettingsActivity extends Activity {
 
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
         int ssMins = sp.getInt(MainActivity.PREF_AUTO_SCREENSAVER_MIN, MainActivity.DEFAULT_AUTO_SCREENSAVER_MIN);
-        String profTarget = sp.getString("profile_target", RemoteActions.DEFAULT_PROFILE_TARGET);
-        String liveTarget = sp.getString("livetv_target", RemoteActions.DEFAULT_LIVETV_TARGET);
 
         addPanelSectionHeader("HOME SCREEN");
         View rowEditLayout = createPanelRow(
@@ -4258,7 +4254,7 @@ public class QuickSettingsActivity extends Activity {
         View rowRemoteVisual = createPanelRow(
                 R.drawable.ic_live_tv,
                 "Customize Remote Buttons",
-                "Assistant, Settings, Home Hold, Live TV & 4 App buttons",
+                "Assistant, Profile, Settings, Home Hold, Live TV & App 1–4",
                 false,
                 () -> {
                     lastHomeSettingsFocusedTag = "hs_remote_setup";
@@ -4268,36 +4264,6 @@ public class QuickSettingsActivity extends Activity {
         rowRemoteVisual.setTag("hs_remote_setup");
         slideContentLayout.addView(rowRemoteVisual);
         focusableRows.add(rowRemoteVisual);
-
-        View rowProfile = createPanelRow(
-                R.drawable.ic_profile,
-                "Profile Button Action",
-                RemoteActions.getDisplayLabel(this, profTarget),
-                false,
-                () -> {
-                    lastHomeSettingsFocusedTag = "hs_profile";
-                    openHomeRemoteActionPickerInDrawer("home_settings_profile", "Profile Button Action",
-                            "profile_target", RemoteActions.DEFAULT_PROFILE_TARGET);
-                }
-        );
-        rowProfile.setTag("hs_profile");
-        slideContentLayout.addView(rowProfile);
-        focusableRows.add(rowProfile);
-
-        View rowLiveTv = createPanelRow(
-                R.drawable.ic_live_tv,
-                "Live TV Button Action",
-                RemoteActions.getDisplayLabel(this, liveTarget),
-                false,
-                () -> {
-                    lastHomeSettingsFocusedTag = "hs_livetv";
-                    openHomeRemoteActionPickerInDrawer("home_settings_livetv", "Live TV Button Action",
-                            "livetv_target", RemoteActions.DEFAULT_LIVETV_TARGET);
-                }
-        );
-        rowLiveTv.setTag("hs_livetv");
-        slideContentLayout.addView(rowLiveTv);
-        focusableRows.add(rowLiveTv);
 
         chainFocusableRows(focusableRows);
         if (!initialOpen && lastHomeSettingsFocusedTag != null) {
@@ -4681,21 +4647,21 @@ public class QuickSettingsActivity extends Activity {
         final ButtonDef[] defs = {
                 new ButtonDef(OnnRemoteGlyphView.BTN_ASSISTANT, R.drawable.ic_assistant, "Google Assistant Button",
                         RemoteActions.PREF_BTN_ASSISTANT, RemoteActions.DEFAULT_ASSISTANT_TARGET, true, "Google Assistant"),
+                new ButtonDef(OnnRemoteGlyphView.BTN_PROFILE, R.drawable.ic_profile, "Profile Button",
+                        RemoteActions.PREF_BTN_PROFILE, RemoteActions.DEFAULT_PROFILE_TARGET, false, null),
                 new ButtonDef(OnnRemoteGlyphView.BTN_SETTINGS, R.drawable.ic_settings, "Settings Button (Gear)",
                         RemoteActions.PREF_BTN_SETTINGS, RemoteActions.DEFAULT_SETTINGS_TARGET, false, null),
                 new ButtonDef(OnnRemoteGlyphView.BTN_HOME_LONG, R.drawable.ic_home_glyph, "Home Button (Long Press)",
                         RemoteActions.PREF_BTN_HOME_LONG, RemoteActions.DEFAULT_HOME_LONG_TARGET, false, null),
-                new ButtonDef(OnnRemoteGlyphView.BTN_PROFILE, R.drawable.ic_profile, "Profile Button",
-                        RemoteActions.PREF_BTN_PROFILE, RemoteActions.DEFAULT_PROFILE_TARGET, false, null),
                 new ButtonDef(OnnRemoteGlyphView.BTN_LIVE_TV, R.drawable.ic_live_tv, "Live TV Button",
                         RemoteActions.PREF_BTN_LIVETV, RemoteActions.DEFAULT_LIVETV_TARGET, false, null),
-                new ButtonDef(OnnRemoteGlyphView.BTN_APP_1, R.drawable.ic_apps_shortcut, "App Shortcut 1 (YouTube)",
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_1, R.drawable.ic_apps_shortcut, "App 1 (YouTube)",
                         RemoteActions.PREF_BTN_APP1, RemoteActions.DEFAULT_APP1_TARGET, true, "YouTube"),
-                new ButtonDef(OnnRemoteGlyphView.BTN_APP_2, R.drawable.ic_apps_shortcut, "App Shortcut 2 (Netflix)",
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_2, R.drawable.ic_apps_shortcut, "App 2 (Netflix)",
                         RemoteActions.PREF_BTN_APP2, RemoteActions.DEFAULT_APP2_TARGET, true, "Netflix"),
-                new ButtonDef(OnnRemoteGlyphView.BTN_APP_3, R.drawable.ic_apps_shortcut, "App Shortcut 3 (Disney+)",
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_3, R.drawable.ic_apps_shortcut, "App 3 (Disney+)",
                         RemoteActions.PREF_BTN_APP3, RemoteActions.DEFAULT_APP3_TARGET, true, "Disney+"),
-                new ButtonDef(OnnRemoteGlyphView.BTN_APP_4, R.drawable.ic_apps_shortcut, "App Shortcut 4 (Paramount+)",
+                new ButtonDef(OnnRemoteGlyphView.BTN_APP_4, R.drawable.ic_apps_shortcut, "App 4 (Paramount+)",
                         RemoteActions.PREF_BTN_APP4, RemoteActions.DEFAULT_APP4_TARGET, true, "Paramount+")
         };
 
@@ -4892,69 +4858,6 @@ public class QuickSettingsActivity extends Activity {
             rows.add(row);
             if (isSel) selectedRow = row;
         }
-        chainFocusableRows(rows);
-        final View initial = selectedRow != null ? selectedRow : (!rows.isEmpty() ? rows.get(0) : null);
-        if (initial != null) initial.post(initial::requestFocus);
-    }
-
-    private void openHomeRemoteActionPickerInDrawer(String panelKey, String titleText, final String prefKey, String defaultTarget) {
-        currentActivePanel = panelKey;
-        slideContentLayout.removeAllViews();
-        slideScrollView.scrollTo(0, 0);
-
-        TextView head = text(17, "sans-serif-bold", Color.WHITE);
-        head.setText(titleText);
-        head.setIncludeFontPadding(false);
-        slideContentLayout.addView(head, llp(-1, -2, dp(2), dp(2), 0, 0));
-
-        TextView sub = text(10.5f, "sans-serif", 0xFF9AA0A6);
-        sub.setText("Choose an action or installed TV app • Press BACK");
-        sub.setIncludeFontPadding(false);
-        slideContentLayout.addView(sub, llp(-1, -2, dp(2), dp(3), 0, dp(6)));
-
-        SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
-        String current = sp.getString(prefKey, defaultTarget);
-        if ("com.android.tv.settings".equals(current)) current = RemoteActions.ACTION_TV_SETTINGS;
-
-        List<View> rows = new ArrayList<>();
-        View selectedRow = null;
-
-        // 1. Built-in Actions section (with dedicated vector icon per action + radio indicator)
-        List<RemoteActions.ActionItem> actions = RemoteActions.getBuiltInActions();
-        addPanelSectionHeader("ACTIONS");
-        for (final RemoteActions.ActionItem item : actions) {
-            boolean isSel = item.id.equals(current);
-            View row = createRadioPanelRow(item.iconRes, item.label, item.subtitle, isSel, () -> {
-                sp.edit().putString(prefKey, item.id).apply();
-                Toast.makeText(this, titleText + " → " + item.label, Toast.LENGTH_SHORT).show();
-                currentActivePanel = "home_settings";
-                View restore = refreshHomeSettingsUi(false);
-                if (restore != null) restore.post(restore::requestFocus);
-            });
-            slideContentLayout.addView(row);
-            rows.add(row);
-            if (isSel) selectedRow = row;
-        }
-
-        // 2. Installed Apps section (separated clearly with real app launcher icons + radio indicator)
-        List<RemoteActions.ActionItem> apps = RemoteActions.getSelectableApps(this);
-        if (!apps.isEmpty()) {
-            addPanelSectionHeader("INSTALLED APPS");
-            for (final RemoteActions.ActionItem item : apps) {
-                boolean isSel = item.id.equals(current);
-                View row = createRadioPanelRowWithDrawable(item.appIcon, item.label, item.subtitle, isSel, () -> {
-                    sp.edit().putString(prefKey, item.id).apply();
-                    Toast.makeText(this, titleText + " → " + item.label, Toast.LENGTH_SHORT).show();
-                    currentActivePanel = "home_settings";
-                    View restore = refreshHomeSettingsUi(false);
-                    if (restore != null) restore.post(restore::requestFocus);
-                });
-                slideContentLayout.addView(row);
-                rows.add(row);
-                if (isSel) selectedRow = row;
-            }
-        }
-
         chainFocusableRows(rows);
         final View initial = selectedRow != null ? selectedRow : (!rows.isEmpty() ? rows.get(0) : null);
         if (initial != null) initial.post(initial::requestFocus);

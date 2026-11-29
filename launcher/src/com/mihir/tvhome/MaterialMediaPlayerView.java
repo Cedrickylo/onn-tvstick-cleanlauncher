@@ -774,10 +774,19 @@ public class MaterialMediaPlayerView extends FrameLayout {
 
             midRow.addView(nextBtn, new LinearLayout.LayoutParams(smBtn, smBtn));
 
-            if (timeRow != null) timeRow.setVisibility(View.GONE);
+            if (timeRow != null) {
+                timeRow.setVisibility(View.VISIBLE);
+                if (timeRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams tmlp = (LinearLayout.LayoutParams) timeRow.getLayoutParams();
+                    tmlp.topMargin = 0;
+                    timeRow.setLayoutParams(tmlp);
+                }
+            }
+            if (elapsedText != null) elapsedText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+            if (durationText != null) durationText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
             if (squigglyProgress != null && squigglyProgress.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) squigglyProgress.getLayoutParams();
-                slp.height = dp(8);
+                slp.height = dp(10);
                 squigglyProgress.setLayoutParams(slp);
             }
             if (progressCol != null && progressCol.getLayoutParams() instanceof LinearLayout.LayoutParams) {
@@ -831,7 +840,16 @@ public class MaterialMediaPlayerView extends FrameLayout {
             transportRow.addView(progressCol, pclp);
             transportRow.addView(nextBtn, new LinearLayout.LayoutParams(tBtnSz, tBtnSz));
 
-            if (timeRow != null) timeRow.setVisibility(View.VISIBLE);
+            if (timeRow != null) {
+                timeRow.setVisibility(View.VISIBLE);
+                if (timeRow.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams tmlp = (LinearLayout.LayoutParams) timeRow.getLayoutParams();
+                    tmlp.topMargin = dp(1);
+                    timeRow.setLayoutParams(tmlp);
+                }
+            }
+            if (elapsedText != null) elapsedText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            if (durationText != null) durationText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             if (squigglyProgress != null && squigglyProgress.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) squigglyProgress.getLayoutParams();
                 slp.height = dp(16);
@@ -873,7 +891,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         float fs = getSystemFontScale();
         if (compactMode) {
             if (isActive) {
-                return dp((embeddedInsideQuickSettings ? 88f : 94f) * (1f + (fs - 1f) * 0.25f));
+                return dp((embeddedInsideQuickSettings ? 104f : 110f) * (1f + (fs - 1f) * 0.25f));
             }
             return dp((embeddedInsideQuickSettings ? 68f : 74f) * (1f + (fs - 1f) * 0.35f));
         }
@@ -1622,7 +1640,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private void updatePlayFabAppearance(boolean hasFocus) {
         if (playFabBg == null) return;
         playFabBg.setColor(hasFocus ? Color.WHITE : paletteAccent);
-        int fabSz = dp(44);
+        int fabSz = compactMode ? dp(34) : dp(44);
         playFabBg.setCornerRadius(currentIsPlaying ? (fabSz * 0.30f) : (fabSz * 0.50f));
         playFabBg.setStroke(hasFocus ? dp(2.5f) : 0, hasFocus ? 0xFFFFFFFF : Color.TRANSPARENT);
         playPauseFab.setBackground(playFabBg);
