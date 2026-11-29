@@ -42,8 +42,10 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Google Material You (Android 14/15 Expressive) Media Player Popup Card
@@ -100,6 +102,8 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private boolean compactMode = false;
     private boolean albumArtBackground = true;
     private boolean showProgressBar = true;
+    private boolean hideTopChips = false;
+    private final Map<TextView, Boolean> marqueeStates = new IdentityHashMap<>();
 
     // Top bar chips
     private LinearLayout appChip;
@@ -159,6 +163,8 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private boolean currentIsPlaying = false;
     private long currentDurationMs = 0L;
     private String currentAudioOutput = "TV Speakers";
+    private String lastBoundAppPkg = null;
+    private Boolean lastPlayIconState = null;
 
     private final Runnable progressTicker = new Runnable() {
         @Override
@@ -399,7 +405,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         trackTitleView.setEllipsize(TextUtils.TruncateAt.END);
         trackTitleView.setMarqueeRepeatLimit(-1);
         trackTitleView.setShadowLayer(dp(6), 0, dp(1), 0x88000000);
-        metaCol.addView(trackTitleView);
+        metaCol.addView(trackTitleView, new LinearLayout.LayoutParams(-1, -2));
 
         trackArtistView = text(11f, "sans-serif", 0xDCE8EAED);
         trackArtistView.setSingleLine(true);
@@ -470,15 +476,19 @@ public class MaterialMediaPlayerView extends FrameLayout {
         elapsedText = text(9.5f, "sans-serif-medium", 0xCCE8EAED);
         elapsedText.setIncludeFontPadding(false);
         elapsedText.setSingleLine(true);
+        elapsedText.setFontFeatureSettings("tnum");
+        elapsedText.setMinWidth(dp(26));
         elapsedText.setText("0:00");
         timeRow.addView(elapsedText, new LinearLayout.LayoutParams(0, -2, 1f));
 
         durationText = text(9.5f, "sans-serif-medium", 0xA8E8EAED);
         durationText.setIncludeFontPadding(false);
         durationText.setSingleLine(true);
+        durationText.setFontFeatureSettings("tnum");
+        durationText.setMinWidth(dp(26));
         durationText.setText("0:00");
         durationText.setGravity(Gravity.END);
-        timeRow.addView(durationText, new LinearLayout.LayoutParams(-2, -2));
+        timeRow.addView(durationText, new LinearLayout.LayoutParams(dp(36), -2));
 
         progressCol.addView(timeRow, llp(-1, -2, dp(3), dp(1), dp(3), 0));
 
@@ -652,8 +662,8 @@ public class MaterialMediaPlayerView extends FrameLayout {
 
         int maxAppText = Math.max(dp(28), allocAppTotal - appChrome);
         int maxOutText = Math.max(dp(28), allocOutTotal - outChrome);
-        appChipLabel.setMaxWidth(maxAppText);
-        outputChipLabel.setMaxWidth(maxOutText);
+        if (appChipLabel.getMaxWidth() != maxAppText) appChipLabel.setMaxWidth(maxAppText);
+        if (outputChipLabel.getMaxWidth() != maxOutText) outputChipLabel.setMaxWidth(maxOutText);
     }
 
     private FrameLayout createTransportIconButton(int iconRes, GradientDrawable normalBg, GradientDrawable focusBg, Runnable onClick) {
@@ -698,12 +708,17 @@ public class MaterialMediaPlayerView extends FrameLayout {
                     sessionListenerRegistered = true;
                 }
                 refreshActiveSessions();
+                if (callbacks != null) {
+                    callbacks.onFocusTargetsChanged();
+                }
             }
         } catch (SecurityException se) {
             // NotificationListener not granted yet; show clean idle card without crashing
             showIdleState();
+            if (callbacks != null) callbacks.onFocusTargetsChanged();
         } catch (Exception ignored) {
             showIdleState();
+            if (callbacks != null) callbacks.onFocusTargetsChanged();
         }
     }
 
@@ -718,15 +733,17 @@ public class MaterialMediaPlayerView extends FrameLayout {
         }
     }
 
+    public boolean hasActiveMedia() {
+        return activeController != null && activeContainer != null && activeContainer.getVisibility() == View.VISIBLE;
+    }
+
     public void updateAudioOutputLabel(String outputName) {
         if (outputName == null || outputName.trim().isEmpty()) {
             outputName = "TV Speakers";
         }
         String shortLabel = "TV Speakers (HDMI)".equals(outputName) ? "TV Speakers" : outputName;
         currentAudioOutput = shortLabel;
-        if (outputChipLabel != null) {
-            outputChipLabel.setText(shortLabel);
-        }
+        setTextIfChanged(outputChipLabel, shortLabel);
         if (outputChipIcon != null) {
             boolean isBt = !"TV Speakers".equals(shortLabel);
             outputChipIcon.setImageResource(isBt ? R.drawable.ic_bluetooth : R.drawable.ic_volume);
@@ -790,11 +807,24 @@ public class MaterialMediaPlayerView extends FrameLayout {
         applyCompactModeLayout();
     }
 
+    public void setHideTopChips(boolean hide) {
+        if (this.hideTopChips == hide && topRow != null) return;
+        this.hideTopChips = hide;
+        applyCompactModeLayout();
+    }
+
+    private boolean areChipsHidden() {
+        return compactMode && hideTopChips;
+    }
+
     private void applyCompactModeLayout() {
         if (contentCol == null || midRow == null || transportRow == null || idleHeader == null || idleContainer == null) {
             return;
         }
         boolean inlineButtons = compactMode || !showProgressBar;
+        if (topRow != null) {
+            topRow.setVisibility(areChipsHidden() ? View.GONE : View.VISIBLE);
+        }
 
         if (sideArtWrap != null) {
             sideArtWrap.setVisibility(albumArtBackground ? View.GONE : View.VISIBLE);
@@ -885,16 +915,20 @@ public class MaterialMediaPlayerView extends FrameLayout {
             if (compactMode) {
                 progressCol.setOrientation(LinearLayout.HORIZONTAL);
                 progressCol.setGravity(Gravity.CENTER_VERTICAL);
-                progressCol.addView(elapsedText, llp(-2, -2, 0, 0, dp(6), 0));
+                elapsedText.setGravity(Gravity.START);
+                progressCol.addView(elapsedText, llp(dp(34), -2, 0, 0, dp(6), 0));
                 progressCol.addView(squigglyProgress, new LinearLayout.LayoutParams(0, dp(12), 1f));
-                progressCol.addView(durationText, llp(-2, -2, dp(6), 0, 0, 0));
+                durationText.setGravity(Gravity.END);
+                progressCol.addView(durationText, llp(dp(34), -2, dp(6), 0, 0, 0));
             } else {
                 progressCol.setOrientation(LinearLayout.VERTICAL);
                 progressCol.setGravity(Gravity.CENTER_VERTICAL);
+                elapsedText.setGravity(Gravity.START);
                 progressCol.addView(squigglyProgress, new LinearLayout.LayoutParams(-1, dp(16)));
                 if (timeRow != null) {
                     timeRow.addView(elapsedText, new LinearLayout.LayoutParams(0, -2, 1f));
-                    timeRow.addView(durationText, new LinearLayout.LayoutParams(-2, -2));
+                    durationText.setGravity(Gravity.END);
+                    timeRow.addView(durationText, new LinearLayout.LayoutParams(dp(36), -2));
                     progressCol.addView(timeRow, llp(-1, -2, dp(3), dp(1), dp(3), 0));
                 }
             }
@@ -949,6 +983,15 @@ public class MaterialMediaPlayerView extends FrameLayout {
     public int getRecommendedHeightPx() {
         boolean isActive = activeController != null && activeContainer.getVisibility() == View.VISIBLE;
         float fs = getSystemFontScale();
+        if (areChipsHidden()) {
+            if (isActive) {
+                float base = showProgressBar
+                        ? (embeddedInsideQuickSettings ? 68f : 74f)
+                        : (embeddedInsideQuickSettings ? 54f : 60f);
+                return dp(base * (1f + (fs - 1f) * 0.25f));
+            }
+            return dp((embeddedInsideQuickSettings ? 48f : 54f) * (1f + (fs - 1f) * 0.35f));
+        }
         if (compactMode) {
             if (isActive) {
                 float base = showProgressBar
@@ -989,6 +1032,11 @@ public class MaterialMediaPlayerView extends FrameLayout {
 
     private void setMarqueeActive(TextView tv, boolean active) {
         if (tv == null) return;
+        Boolean prev = marqueeStates.get(tv);
+        if (prev != null && prev == active && tv.isSelected() == active) {
+            return;
+        }
+        marqueeStates.put(tv, active);
         tv.setSingleLine(true);
         tv.setMarqueeRepeatLimit(-1);
         tv.setHorizontalFadingEdgeEnabled(active);
@@ -996,6 +1044,14 @@ public class MaterialMediaPlayerView extends FrameLayout {
         tv.setHorizontallyScrolling(active);
         tv.setEllipsize(active ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END);
         tv.setSelected(active);
+    }
+
+    private static void setTextIfChanged(TextView tv, CharSequence text) {
+        if (tv == null) return;
+        CharSequence next = text != null ? text : "";
+        if (!TextUtils.equals(tv.getText(), next)) {
+            tv.setText(next);
+        }
     }
 
     private float getSystemFontScale() {
@@ -1014,10 +1070,16 @@ public class MaterialMediaPlayerView extends FrameLayout {
     }
 
     public View getTopLeftFocusTarget() {
+        if (areChipsHidden()) {
+            return hasActiveMedia() ? prevBtn : idleOpenBtn;
+        }
         return appChip;
     }
 
     public View getTopRightFocusTarget() {
+        if (areChipsHidden()) {
+            return hasActiveMedia() ? nextBtn : idleOpenBtn;
+        }
         return outputChip != null ? outputChip : appChip;
     }
 
@@ -1040,6 +1102,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
     private void applyInternalFocusGraph() {
         boolean isActive = activeController != null && activeContainer.getVisibility() == View.VISIBLE;
         boolean hasSwitcher = sessionSwitchChip.getVisibility() == View.VISIBLE;
+        boolean chipsHidden = areChipsHidden();
 
         // Top row chips
         int resolvedUpLeft = upLeftTargetId != View.NO_ID ? upLeftTargetId : appChip.getId();
@@ -1063,19 +1126,29 @@ public class MaterialMediaPlayerView extends FrameLayout {
 
         if (isActive) {
             if (compactMode || !showProgressBar) {
+                int upPrev = chipsHidden
+                        ? (upLeftTargetId != View.NO_ID ? upLeftTargetId : prevBtn.getId())
+                        : appChip.getId();
+                int upRightOrChip = chipsHidden
+                        ? (upRightTargetId != View.NO_ID ? upRightTargetId : playPauseFab.getId())
+                        : outputChip.getId();
+                int upNext = chipsHidden
+                        ? (upRightTargetId != View.NO_ID ? upRightTargetId : nextBtn.getId())
+                        : outputChip.getId();
+
                 // Inline controls: [ Prev ] [ Play/Pause ] [ Next ]
                 prevBtn.setNextFocusLeftId(prevBtn.getId());
-                prevBtn.setNextFocusUpId(appChip.getId());
+                prevBtn.setNextFocusUpId(upPrev);
                 prevBtn.setNextFocusRightId(playPauseFab.getId());
                 prevBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : prevBtn.getId());
 
                 playPauseFab.setNextFocusLeftId(prevBtn.getId());
-                playPauseFab.setNextFocusUpId(outputChip.getId());
+                playPauseFab.setNextFocusUpId(upRightOrChip);
                 playPauseFab.setNextFocusRightId(nextBtn.getId());
                 playPauseFab.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : playPauseFab.getId());
 
                 nextBtn.setNextFocusLeftId(playPauseFab.getId());
-                nextBtn.setNextFocusUpId(outputChip.getId());
+                nextBtn.setNextFocusUpId(upNext);
                 nextBtn.setNextFocusRightId(rightMidTargetId != View.NO_ID ? rightMidTargetId
                         : (rightTopTargetId != View.NO_ID ? rightTopTargetId : nextBtn.getId()));
                 nextBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : nextBtn.getId());
@@ -1100,7 +1173,9 @@ public class MaterialMediaPlayerView extends FrameLayout {
         } else {
             // Idle open music button
             idleOpenBtn.setNextFocusLeftId(idleOpenBtn.getId());
-            idleOpenBtn.setNextFocusUpId(outputChip.getId());
+            idleOpenBtn.setNextFocusUpId(chipsHidden
+                    ? (upRightTargetId != View.NO_ID ? upRightTargetId : idleOpenBtn.getId())
+                    : outputChip.getId());
             idleOpenBtn.setNextFocusRightId(rightMidTargetId != View.NO_ID ? rightMidTargetId
                     : (rightTopTargetId != View.NO_ID ? rightTopTargetId : idleOpenBtn.getId()));
             idleOpenBtn.setNextFocusDownId(downTargetId != View.NO_ID ? downTargetId : idleOpenBtn.getId());
@@ -1248,12 +1323,12 @@ public class MaterialMediaPlayerView extends FrameLayout {
         String artist = extractArtist(meta);
         currentDurationMs = meta != null ? Math.max(0L, meta.getLong(MediaMetadata.METADATA_KEY_DURATION)) : 0L;
 
-        trackTitleView.setText(title != null ? title : getAppLabel(pkg));
+        setTextIfChanged(trackTitleView, title != null ? title : getAppLabel(pkg));
         if (artist != null && !artist.isEmpty()) {
-            trackArtistView.setText(artist);
+            setTextIfChanged(trackArtistView, artist);
             trackArtistView.setVisibility(View.VISIBLE);
         } else {
-            trackArtistView.setText(getAppLabel(pkg));
+            setTextIfChanged(trackArtistView, getAppLabel(pkg));
             trackArtistView.setVisibility(View.VISIBLE);
         }
 
@@ -1262,7 +1337,10 @@ public class MaterialMediaPlayerView extends FrameLayout {
         int st = ps != null ? ps.getState() : PlaybackState.STATE_NONE;
         currentIsPlaying = (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING);
 
-        playPauseIcon.setImageResource(currentIsPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+        if (lastPlayIconState == null || lastPlayIconState != currentIsPlaying) {
+            lastPlayIconState = currentIsPlaying;
+            playPauseIcon.setImageResource(currentIsPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+        }
         updatePlayFabAppearance(playPauseFab.hasFocus());
         squigglyProgress.setPlaying(currentIsPlaying);
 
@@ -1289,16 +1367,20 @@ public class MaterialMediaPlayerView extends FrameLayout {
         currentDurationMs = 0L;
         lastArtKey = null;
         currentArtBitmap = null;
+        lastBoundAppPkg = null;
+        lastPlayIconState = null;
 
         activeContainer.setVisibility(View.GONE);
         idleContainer.setVisibility(View.VISIBLE);
         sessionSwitchChip.setVisibility(View.GONE);
 
         backdropArtView.setImageDrawable(null);
+        if (sideArtView != null) sideArtView.setImageDrawable(null);
+        if (sideArtFallbackIcon != null) sideArtFallbackIcon.setVisibility(View.VISIBLE);
         appChipIcon.clearColorFilter();
         appChipIcon.setImageResource(R.drawable.ic_music_note);
         appChipIcon.setColorFilter(appChip.hasFocus() ? 0xFF111318 : paletteAccent);
-        appChipLabel.setText("Media");
+        setTextIfChanged(appChipLabel, "Media");
         recomputeTopChipBudgets();
 
         // Reset to signature Google Material You dark-slate / periwinkle palette
@@ -1309,8 +1391,8 @@ public class MaterialMediaPlayerView extends FrameLayout {
         applyMaterialYouTheme();
 
         String prefMusicLabel = getPreferredMusicAppLabel();
-        idleOpenBtn.setText(prefMusicLabel != null ? ("Open " + prefMusicLabel) : "Open Music App");
-        idleSubView.setText("Play music to control it here");
+        setTextIfChanged(idleOpenBtn, prefMusicLabel != null ? ("Open " + prefMusicLabel) : "Open Music App");
+        setTextIfChanged(idleSubView, "Play music to control it here");
 
         applyInternalFocusGraph();
         if (wasActive && callbacks != null) {
@@ -1335,13 +1417,31 @@ public class MaterialMediaPlayerView extends FrameLayout {
             posMs = currentDurationMs;
         }
 
-        elapsedText.setText(formatTime(posMs));
+        boolean longDuration = currentDurationMs >= 3600_000L;
+        int wantElW = (longDuration || posMs >= 3600_000L) ? dp(46) : dp(34);
+        if (elapsedText.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams elp = (LinearLayout.LayoutParams) elapsedText.getLayoutParams();
+            if (elp.weight == 0f && elp.width != wantElW) {
+                elp.width = wantElW;
+                elapsedText.setLayoutParams(elp);
+            }
+        }
+        int wantDurW = longDuration ? dp(46) : (compactMode ? dp(34) : dp(36));
+        if (durationText.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) durationText.getLayoutParams();
+            if (dlp.weight == 0f && dlp.width != wantDurW) {
+                dlp.width = wantDurW;
+                durationText.setLayoutParams(dlp);
+            }
+        }
+
+        setTextIfChanged(elapsedText, formatTime(posMs));
         if (currentDurationMs > 0L) {
-            durationText.setText(formatTime(currentDurationMs));
+            setTextIfChanged(durationText, formatTime(currentDurationMs));
             durationText.setVisibility(View.VISIBLE);
             squigglyProgress.setProgress((float) posMs / (float) currentDurationMs);
         } else {
-            durationText.setText(currentIsPlaying ? "LIVE" : "--:--");
+            setTextIfChanged(durationText, currentIsPlaying ? "LIVE" : "--:--");
             durationText.setVisibility(View.VISIBLE);
             squigglyProgress.setProgress(currentIsPlaying ? 0.55f : 0f);
         }
@@ -1688,10 +1788,16 @@ public class MaterialMediaPlayerView extends FrameLayout {
                     GradientDrawable.Orientation.BL_TR,
                     new int[]{darkStop, midStop, lightStop}
             );
+            if (cardBorderDrawable != null) {
+                cardBorderDrawable.setStroke(dp(1), 0x33FFFFFF);
+            }
         } else {
-            // Solid dark Material surface card (album art displayed as thumbnail on left)
+            // Solid card matching the exact Quick Panel button surface (0x1AFFFFFF over dark panel / 0xF233373C floating)
             scrim = new GradientDrawable();
-            scrim.setColor(0xFF1D222B);
+            scrim.setColor(embeddedInsideQuickSettings ? 0x1AFFFFFF : 0xF233373C);
+            if (cardBorderDrawable != null) {
+                cardBorderDrawable.setStroke(dp(1), 0x22FFFFFF);
+            }
         }
         scrim.setCornerRadius(dp(cardCornerDp));
         scrimOverlayView.setBackground(scrim);
@@ -1722,7 +1828,11 @@ public class MaterialMediaPlayerView extends FrameLayout {
         int fabSz = compactMode ? dp(34) : (!showProgressBar ? dp(40) : dp(44));
         playFabBg.setCornerRadius(currentIsPlaying ? (fabSz * 0.30f) : (fabSz * 0.50f));
         playFabBg.setStroke(hasFocus ? dp(2.5f) : 0, hasFocus ? 0xFFFFFFFF : Color.TRANSPARENT);
-        playPauseFab.setBackground(playFabBg);
+        if (playPauseFab.getBackground() != playFabBg) {
+            playPauseFab.setBackground(playFabBg);
+        } else {
+            playPauseFab.invalidate();
+        }
         playPauseIcon.setColorFilter(hasFocus ? 0xFF111318 : paletteOnAccent);
     }
 
@@ -1732,7 +1842,11 @@ public class MaterialMediaPlayerView extends FrameLayout {
 
     private void bindSourceAppChip(String pkg) {
         String label = getAppLabel(pkg);
-        appChipLabel.setText(label);
+        setTextIfChanged(appChipLabel, label);
+        if (pkg != null && pkg.equals(lastBoundAppPkg)) {
+            return;
+        }
+        lastBoundAppPkg = pkg;
         appChipIcon.clearColorFilter();
         try {
             Drawable icon = ctx.getPackageManager().getApplicationIcon(pkg);

@@ -98,6 +98,8 @@ public class QuickSettingsActivity extends Activity {
     private boolean prefCompactMusic = false;
     private boolean prefMusicArtBg = true;
     private boolean prefMusicShowProgress = true;
+    private boolean prefMusicHideChips = false;
+    private boolean prefMusicHideIdle = false;
     private String prefMusicPosition = MainActivity.QS_MUSIC_POS_LEFT;
     private FrameLayout slidePanelContainer;
     private TvScrollView slideScrollView;
@@ -961,7 +963,8 @@ public class QuickSettingsActivity extends Activity {
                 && launcherSettingsTile != null
                 && launcherSettingsTile.getVisibility() == View.VISIBLE;
 
-        boolean hasMediaPlayer = prefShowMusicPlayer && mediaPlayerView != null;
+        boolean hideForIdle = prefMusicHideIdle && (mediaPlayerView == null || !mediaPlayerView.hasActiveMedia());
+        boolean hasMediaPlayer = prefShowMusicPlayer && !hideForIdle && mediaPlayerView != null;
         boolean musicTop = hasMediaPlayer && MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition);
         boolean musicInside = hasMediaPlayer && MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
         boolean musicEmbedded = musicTop || musicInside;
@@ -1126,8 +1129,7 @@ public class QuickSettingsActivity extends Activity {
 
             @Override
             public void onFocusTargetsChanged() {
-                updateLeftColumnSizing();
-                setupDpadNavigation();
+                applyQuickSettingsLayoutPrefs();
             }
         });
         leftColumn.addView(mediaPlayerView, new LinearLayout.LayoutParams(-1, mediaPlayerView.getRecommendedHeightPx()));
@@ -1153,15 +1155,16 @@ public class QuickSettingsActivity extends Activity {
     }
 
     private boolean isLeftMediaPlayerVisible() {
-        return prefShowMusicPlayer && MainActivity.QS_MUSIC_POS_LEFT.equals(prefMusicPosition);
+        boolean hideForIdle = prefMusicHideIdle && (mediaPlayerView == null || !mediaPlayerView.hasActiveMedia());
+        return prefShowMusicPlayer && !hideForIdle && MainActivity.QS_MUSIC_POS_LEFT.equals(prefMusicPosition);
     }
 
     /**
      * Applies Home Settings Quick Panel visibility & placement preferences:
      * - Show/hide TV Notifications & Google TV header button
-     * - Show/hide Material You Music Player
+     * - Show/hide Material You Music Player & Hide When Nothing Playing
      * - Music Player placement ("left", "top" between Date & Time and tiles, or "inside" between tiles & notifications)
-     * - Album art background vs solid card with left-side album art, plus progress bar & timestamp visibility
+     * - Hide App/Output chips in compact mode, album art background vs tile-matched solid card, plus progress bar & timestamp visibility
      */
     private void applyQuickSettingsLayoutPrefs() {
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
@@ -1171,6 +1174,7 @@ public class QuickSettingsActivity extends Activity {
         prefCompactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
         prefMusicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
         prefMusicShowProgress = sp.getBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
+        prefMusicHideChips = sp.getBoolean(MainActivity.PREF_QS_MUSIC_HIDE_CHIPS, false);
         if (googleTvQsBtn != null) {
             googleTvQsBtn.setVisibility(prefShowGtvButton ? View.VISIBLE : View.GONE);
         }
@@ -1182,17 +1186,26 @@ public class QuickSettingsActivity extends Activity {
         } else {
             prefMusicPosition = MainActivity.QS_MUSIC_POS_LEFT;
         }
-
-        boolean musicTop = prefShowMusicPlayer && MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition);
-        boolean musicInside = prefShowMusicPlayer && MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
-        boolean musicEmbedded = musicTop || musicInside;
-        boolean musicLeft = prefShowMusicPlayer && !musicEmbedded;
+        boolean isEmbeddedPos = MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition)
+                || MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
+        prefMusicHideIdle = sp.getBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, isEmbeddedPos);
 
         if (mediaPlayerView != null) {
-            mediaPlayerView.setEmbeddedInsideQuickSettings(musicEmbedded);
+            mediaPlayerView.setEmbeddedInsideQuickSettings(isEmbeddedPos);
             mediaPlayerView.setCompactMode(prefCompactMusic);
+            mediaPlayerView.setHideTopChips(prefMusicHideChips);
             mediaPlayerView.setAlbumArtBackground(prefMusicArtBg);
             mediaPlayerView.setShowProgressBar(prefMusicShowProgress);
+        }
+
+        boolean hideForIdle = prefMusicHideIdle && (mediaPlayerView == null || !mediaPlayerView.hasActiveMedia());
+        boolean effectiveShowMusic = prefShowMusicPlayer && !hideForIdle;
+        boolean musicTop = effectiveShowMusic && MainActivity.QS_MUSIC_POS_TOP.equals(prefMusicPosition);
+        boolean musicInside = effectiveShowMusic && MainActivity.QS_MUSIC_POS_INSIDE.equals(prefMusicPosition);
+        boolean musicEmbedded = musicTop || musicInside;
+        boolean musicLeft = effectiveShowMusic && !musicEmbedded;
+
+        if (mediaPlayerView != null) {
             if (musicTop && topInlineMediaContainer != null) {
                 if (mediaPlayerView.getParent() != topInlineMediaContainer) {
                     if (mediaPlayerView.getParent() instanceof ViewGroup) {
@@ -4917,9 +4930,13 @@ public class QuickSettingsActivity extends Activity {
 
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
         boolean compactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
+        boolean hideChips = sp.getBoolean(MainActivity.PREF_QS_MUSIC_HIDE_CHIPS, false);
         boolean musicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
         boolean musicShowProgress = sp.getBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
         String musicPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
+        boolean isEmbeddedPos = MainActivity.QS_MUSIC_POS_TOP.equals(musicPos)
+                || MainActivity.QS_MUSIC_POS_INSIDE.equals(musicPos);
+        boolean hideIdle = sp.getBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, isEmbeddedPos);
 
         String musicPosLabel;
         if (MainActivity.QS_MUSIC_POS_TOP.equals(musicPos)) {
@@ -4962,10 +4979,38 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowCompactMusic);
         rows.add(rowCompactMusic);
 
+        View rowHideChips = createTogglePanelRow(
+                R.drawable.ic_music_note,
+                "Hide App & Output Chips",
+                !compactMusic
+                        ? "Enable Compact Music Player to use"
+                        : (hideChips ? "App name & audio output chips hidden" : "App name & audio output chips visible"),
+                compactMusic && hideChips,
+                compactMusic ? () -> {
+                    lastMusicSettingsFocusedTag = "qs_music_hide_chips";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_CHIPS, !hideChips).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    openHomeMusicSettingsInDrawer();
+                } : null
+        );
+        rowHideChips.setTag("qs_music_hide_chips");
+        if (!compactMusic) {
+            rowHideChips.setAlpha(0.38f);
+            rowHideChips.setEnabled(false);
+            rowHideChips.setFocusable(false);
+            rowHideChips.setFocusableInTouchMode(false);
+            rowHideChips.setClickable(false);
+            rowHideChips.setOnClickListener(null);
+        }
+        slideContentLayout.addView(rowHideChips);
+        if (compactMusic) {
+            rows.add(rowHideChips);
+        }
+
         View rowMusicArtBg = createTogglePanelRow(
                 R.drawable.ic_wallpaper,
                 "Album Art as Background",
-                musicArtBg ? "Blurred album art fills player card" : "Solid card with album art on left",
+                musicArtBg ? "Blurred album art fills player card" : "Tile-matched solid card with album art on left",
                 musicArtBg,
                 () -> {
                     lastMusicSettingsFocusedTag = "qs_music_art_bg";
@@ -4993,6 +5038,22 @@ public class QuickSettingsActivity extends Activity {
         rowMusicProgress.setTag("qs_music_progress");
         slideContentLayout.addView(rowMusicProgress);
         rows.add(rowMusicProgress);
+
+        View rowHideIdle = createTogglePanelRow(
+                R.drawable.ic_music_note,
+                "Hide When Nothing Playing",
+                hideIdle ? "Hidden in Quick Settings when idle (auto on inside QS)" : "Shows 'Nothing playing' card when idle",
+                hideIdle,
+                () -> {
+                    lastMusicSettingsFocusedTag = "qs_music_hide_idle";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, !hideIdle).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    openHomeMusicSettingsInDrawer();
+                }
+        );
+        rowHideIdle.setTag("qs_music_hide_idle");
+        slideContentLayout.addView(rowHideIdle);
+        rows.add(rowHideIdle);
 
         chainFocusableRows(rows);
         View focusTarget = !rows.isEmpty() ? rows.get(0) : null;
@@ -5036,7 +5097,11 @@ public class QuickSettingsActivity extends Activity {
         for (final String[] opt : options) {
             boolean isSel = opt[0].equals(current);
             View row = createRadioPanelRow(R.drawable.ic_music_note, opt[1], opt[2], isSel, () -> {
-                sp.edit().putString(MainActivity.PREF_QS_MUSIC_POSITION, opt[0]).apply();
+                SharedPreferences.Editor ed = sp.edit().putString(MainActivity.PREF_QS_MUSIC_POSITION, opt[0]);
+                if (MainActivity.QS_MUSIC_POS_TOP.equals(opt[0]) || MainActivity.QS_MUSIC_POS_INSIDE.equals(opt[0])) {
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, true);
+                }
+                ed.apply();
                 applyQuickSettingsLayoutPrefs();
                 Toast.makeText(this, "Music Player: " + opt[1], Toast.LENGTH_SHORT).show();
                 openHomeMusicSettingsInDrawer();

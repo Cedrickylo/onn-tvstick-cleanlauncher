@@ -140,6 +140,8 @@ public class MainActivity extends Activity {
     static final String PREF_QS_MUSIC_COMPACT = "qs_music_compact";
     static final String PREF_QS_MUSIC_ART_BG = "qs_music_art_bg";
     static final String PREF_QS_MUSIC_SHOW_PROGRESS = "qs_music_show_progress";
+    static final String PREF_QS_MUSIC_HIDE_CHIPS = "qs_music_hide_chips";
+    static final String PREF_QS_MUSIC_HIDE_IDLE = "qs_music_hide_idle";
     static final String PREF_DISABLE_PAGE_TRANSITIONS = "disable_page_transitions";
     static final String PREF_SHOW_RAM_CLEANER = "show_ram_cleaner";
     static final String PREF_WALLPAPER_MODE = "wallpaper_mode";
@@ -200,6 +202,8 @@ public class MainActivity extends Activity {
     private ValueAnimator glowAnim;
     private ValueAnimator homeScrollAnim;
     private long lastHomeScrollMs = 0L;
+    private int homeFastScrollStreak = 0;
+    private boolean tickRegistered = false;
     private int lastFocusedId = View.NO_ID;
     private int lastFocusedDockSlot = -1;
     private String lastFocusedGridPkg = null;
@@ -276,6 +280,22 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (!tickRegistered) {
+            IntentFilter tf = new IntentFilter(Intent.ACTION_TIME_TICK);
+            tf.addAction(Intent.ACTION_TIME_CHANGED);
+            tf.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            tf.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+            registerReceiver(tick, tf);
+            tickRegistered = true;
+        }
+        updateClock();
+        updateWifi();
+        startHomeMediaListening();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         sInForeground = true;
@@ -283,14 +303,13 @@ public class MainActivity extends Activity {
         backPressedInside = false;
         centerPressedInside = false;
         lastResumedAtMs = SystemClock.uptimeMillis();
-        IntentFilter tf = new IntentFilter(Intent.ACTION_TIME_TICK);
-        tf.addAction(Intent.ACTION_TIME_CHANGED);
-        tf.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-        tf.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
-        registerReceiver(tick, tf);
         updateClock();
         updateWifi();
-        startHomeMediaListening();
+        if (!homeMediaListening) {
+            startHomeMediaListening();
+        } else {
+            refreshHomeNowPlaying();
+        }
 
         // Catch installs/removals that happened while another app was in front.
         if (getPackageManager().getChangedPackages(packageSeq) != null) {
@@ -412,9 +431,17 @@ public class MainActivity extends Activity {
         super.onPause();
         handler.removeCallbacks(rotateWallpaper);
         handler.removeCallbacks(autoScreensaverRunnable);
-        stopHomeMediaListening();
-        unregisterReceiver(tick);
         closeActiveMenu();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        stopHomeMediaListening();
+        if (tickRegistered) {
+            try { unregisterReceiver(tick); } catch (Exception ignored) {}
+            tickRegistered = false;
+        }
     }
 
     @Override
@@ -424,6 +451,10 @@ public class MainActivity extends Activity {
         }
         handler.removeCallbacksAndMessages(null);
         stopHomeMediaListening();
+        if (tickRegistered) {
+            try { unregisterReceiver(tick); } catch (Exception ignored) {}
+            tickRegistered = false;
+        }
         unregisterReceiver(packages);
         super.onDestroy();
     }
@@ -1466,11 +1497,15 @@ public class MainActivity extends Activity {
         focusWrap.setPadding(dp(2), dp(2), dp(2), dp(2));
         focusWrap.setBackgroundColor(Color.TRANSPARENT);
 
-        GradientDrawable outerWhiteRing = null;
+        GradientDrawable outerRing = null;
         if (useInvertedHighlight) {
-            outerWhiteRing = new GradientDrawable();
-            outerWhiteRing.setCornerRadius(dp(12));
-            outerWhiteRing.setColor(0xF5FFFFFF);
+            outerRing = new GradientDrawable();
+            outerRing.setCornerRadius(dp(12));
+            outerRing.setColor(0xF5FFFFFF);
+        } else if (!isGrabbed && !isSwapTarget) {
+            outerRing = new GradientDrawable();
+            outerRing.setCornerRadius(dp(12));
+            outerRing.setColor(0xF012151C);
         }
 
         FrameLayout card = new AspectFrame(this);
@@ -1617,7 +1652,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        final GradientDrawable finalOuterWhiteRing = outerWhiteRing;
+        final GradientDrawable finalOuterRing = outerRing;
         card.setOnFocusChangeListener((v, has) -> {
             float s = has ? (inDock ? 1.12f : 1.1f) : 1f;
             focusWrap.animate().cancel();
@@ -1629,15 +1664,15 @@ public class MainActivity extends Activity {
                     .setInterpolator(new DecelerateInterpolator(2.0f))
                     .setDuration(has ? 190 : 150).start();
             if (has || isGrabbed) {
-                if (useInvertedHighlight) {
-                    // Snap outer white edge + inner dark border cleanly together at 0ms (no double flash)
-                    focusWrap.setBackground(finalOuterWhiteRing);
+                if (finalOuterRing != null) {
+                    // Snap outer contrasting ring + inner ring cleanly together at 0ms (no double flash)
+                    focusWrap.setBackground(finalOuterRing);
                     shine.setAlpha(1f);
                 } else {
                     shine.animate().alpha(1f).setInterpolator(new DecelerateInterpolator()).setDuration(90).start();
                 }
             } else {
-                if (useInvertedHighlight) {
+                if (finalOuterRing != null) {
                     focusWrap.setBackground(null);
                 }
                 shine.setAlpha(0f);
@@ -2453,8 +2488,13 @@ public class MainActivity extends Activity {
         boolean disableTrans = getSharedPreferences("tvhome_prefs", MODE_PRIVATE)
                 .getBoolean(PREF_DISABLE_PAGE_TRANSITIONS, false);
         long now = SystemClock.uptimeMillis();
-        boolean isFast = (now - lastHomeScrollMs) < 160L;
+        if ((now - lastHomeScrollMs) < 120L) {
+            homeFastScrollStreak++;
+        } else {
+            homeFastScrollStreak = 0;
+        }
         lastHomeScrollMs = now;
+        boolean isFast = homeFastScrollStreak >= 3;
         if (homeScrollAnim != null) {
             homeScrollAnim.cancel();
             homeScrollAnim = null;

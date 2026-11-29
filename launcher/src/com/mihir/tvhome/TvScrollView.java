@@ -16,11 +16,13 @@ import android.widget.ScrollView;
  */
 public class TvScrollView extends ScrollView {
 
-    private static final long FAST_SCROLL_MS = 160L;
+    private static final long FAST_INTERVAL_MS = 120L;
+    private static final int FAST_STREAK_REQUIRED = 3;
 
     private int maxHeightPx = 0;
     private ValueAnimator scrollAnim;
     private long lastScrollReqMs = 0L;
+    private int fastScrollStreak = 0;
 
     public TvScrollView(Context context) {
         super(context);
@@ -84,8 +86,13 @@ public class TvScrollView extends ScrollView {
                     .getSharedPreferences("tvhome_prefs", Context.MODE_PRIVATE)
                     .getBoolean(MainActivity.PREF_DISABLE_PAGE_TRANSITIONS, false);
             long now = SystemClock.uptimeMillis();
-            boolean isFast = (now - lastScrollReqMs) < FAST_SCROLL_MS;
+            if ((now - lastScrollReqMs) < FAST_INTERVAL_MS) {
+                fastScrollStreak++;
+            } else {
+                fastScrollStreak = 0;
+            }
             lastScrollReqMs = now;
+            boolean isFast = fastScrollStreak >= FAST_STREAK_REQUIRED;
 
             if (scrollAnim != null) {
                 scrollAnim.cancel();
