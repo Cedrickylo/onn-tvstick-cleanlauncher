@@ -1488,9 +1488,9 @@ public class MainActivity extends Activity {
 
         final boolean isGrabbed = isEditMode && inDock && grabbedDockSlot == dockSlotIdx;
         final boolean isSwapTarget = isEditMode && inDock && pendingInsertApp != null;
-        final boolean useInvertedHighlight = app.isLightEdge && !isGrabbed && !isSwapTarget;
+        final boolean useDualHighlight = !isGrabbed && !isSwapTarget;
 
-        // Focus scale wrapper (adaptive single ring; light-edge cards get black inner ring + crisp outer white border)
+        // Focus scale wrapper (unified dual-edge ring across all cards: black inner border + crisp white outer border)
         FrameLayout focusWrap = new FrameLayout(this);
         focusWrap.setClipChildren(false);
         focusWrap.setClipToPadding(false);
@@ -1498,14 +1498,10 @@ public class MainActivity extends Activity {
         focusWrap.setBackgroundColor(Color.TRANSPARENT);
 
         GradientDrawable outerRing = null;
-        if (useInvertedHighlight) {
+        if (useDualHighlight) {
             outerRing = new GradientDrawable();
             outerRing.setCornerRadius(dp(12));
             outerRing.setColor(0xF5FFFFFF);
-        } else if (!isGrabbed && !isSwapTarget) {
-            outerRing = new GradientDrawable();
-            outerRing.setCornerRadius(dp(12));
-            outerRing.setColor(0xF012151C);
         }
 
         FrameLayout card = new AspectFrame(this);
@@ -1536,25 +1532,22 @@ public class MainActivity extends Activity {
             img.setPadding(dp(22), dp(14), dp(22), dp(14));
         }
 
-        // Adaptive focus ring:
+        // Focus ring:
         // - Sky-blue while moving, warm amber while swapping
-        // - Inverted deep obsidian (#12151C) when banner edge is bright/white (YouTube, Netflix, Play Store, Viu)
-        // - Bright white (#FFFFFF) when banner edge is dark (Apple TV, Disney+, HBO Max, Prime Video)
+        // - Unified deep obsidian (#12151C) inside with crisp white outer border (#FFFFFF) on every app card
         GradientDrawable ring = new GradientDrawable();
         ring.setCornerRadius(dp(10));
         int ringColor = isGrabbed ? 0xFF8AB4F8
-                : (isSwapTarget ? 0xFFFBBF24
-                : (useInvertedHighlight ? 0xFF12151C : 0xFFFFFFFF));
-        int strokePx = dp(useInvertedHighlight ? 3.5f : 3f);
+                : (isSwapTarget ? 0xFFFBBF24 : 0xFF12151C);
+        int strokePx = dp(useDualHighlight ? 3.5f : 3f);
         ring.setStroke(strokePx, ringColor);
-        if (useInvertedHighlight) {
-            // Keep light/white banners crisp and pure (no gray wash overlay) so the black border pops cleanly in one step
+        if (useDualHighlight) {
+            // Keep app banners clean without a gray wash overlay so the black inner / white outer ring pops cleanly
             ring.setColor(Color.TRANSPARENT);
         } else {
             ring.setOrientation(GradientDrawable.Orientation.TL_BR);
             ring.setColors(new int[]{
-                    isGrabbed ? 0x388AB4F8
-                            : (isSwapTarget ? 0x33FBBF24 : 0x26FFFFFF),
+                    isGrabbed ? 0x388AB4F8 : 0x33FBBF24,
                     0x00FFFFFF,
                     0x00FFFFFF
             });
@@ -1563,8 +1556,8 @@ public class MainActivity extends Activity {
         shine.setBackground(ring);
         shine.setAlpha(isGrabbed ? 1f : 0f);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, -1);
-        if (useInvertedHighlight) {
-            // Extend 1px under the rounded clip outline so zero subpixel white banner edge bleeds outside the dark border
+        if (useDualHighlight) {
+            // Extend 1px under the rounded clip outline so zero subpixel card edge bleeds outside the dark border
             slp.setMargins(-1, -1, -1, -1);
         }
         card.addView(shine, slp);

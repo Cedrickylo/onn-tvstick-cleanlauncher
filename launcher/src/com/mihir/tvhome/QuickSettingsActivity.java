@@ -5098,8 +5098,16 @@ public class QuickSettingsActivity extends Activity {
             boolean isSel = opt[0].equals(current);
             View row = createRadioPanelRow(R.drawable.ic_music_note, opt[1], opt[2], isSel, () -> {
                 SharedPreferences.Editor ed = sp.edit().putString(MainActivity.PREF_QS_MUSIC_POSITION, opt[0]);
-                if (MainActivity.QS_MUSIC_POS_TOP.equals(opt[0]) || MainActivity.QS_MUSIC_POS_INSIDE.equals(opt[0])) {
+                boolean embeddedPos = MainActivity.QS_MUSIC_POS_TOP.equals(opt[0])
+                        || MainActivity.QS_MUSIC_POS_INSIDE.equals(opt[0]);
+                if (embeddedPos) {
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, false);
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, false);
                     ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, true);
+                } else {
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
+                    ed.putBoolean(MainActivity.PREF_QS_MUSIC_HIDE_IDLE, false);
                 }
                 ed.apply();
                 applyQuickSettingsLayoutPrefs();
