@@ -22,6 +22,7 @@ import concurrent.futures
 import glob
 import hashlib
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -204,7 +205,11 @@ def resolve_target_ip(cli_ip, port):
 
 def find_default_apk():
     built = os.path.join(REPO_DIR, "launcher", "build", "tvhome.apk")
-    candidates = sorted(glob.glob(os.path.join(RELEASES_DIR, "tvhome*.apk")), reverse=True)
+    candidates = sorted(
+        glob.glob(os.path.join(RELEASES_DIR, "tvhome*.apk")),
+        key=lambda p: [int(x) for x in re.findall(r"\d+", os.path.basename(p))],
+        reverse=True,
+    )
     if candidates:
         return candidates[0]
     if os.path.isfile(built):

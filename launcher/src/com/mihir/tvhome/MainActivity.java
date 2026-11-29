@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
         Drawable art;
         boolean isBanner;
         boolean isLightEdge;
+        boolean isArchived;
         int color;
     }
 
@@ -1270,10 +1271,40 @@ public class MainActivity extends Activity {
             if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
             a.isBanner = banner != null;
             a.art = banner != null ? banner : ri.loadIcon(pm);
+            a.isArchived = isActivityArchived(pm, ai);
             a.color = sampleColor(a.pkg, a.art);
             a.isLightEdge = sampleIsLightEdge(a.pkg, a.art, a.isBanner);
             byPkg.put(a.pkg, a);
         }
+
+        // Catch Android 15+ OS-archived apps that queryIntentActivities(..., 0) may omit
+        try {
+            android.content.pm.LauncherApps la =
+                    (android.content.pm.LauncherApps) getSystemService(Context.LAUNCHER_APPS_SERVICE);
+            if (la != null) {
+                for (android.content.pm.LauncherActivityInfo lai :
+                        la.getActivityList(null, android.os.Process.myUserHandle())) {
+                    ComponentName cn = lai.getComponentName();
+                    if (cn == null) continue;
+                    String pkg = cn.getPackageName();
+                    if (hidden.contains(pkg) || byPkg.containsKey(pkg)) continue;
+                    App a = new App();
+                    a.pkg = pkg;
+                    a.label = String.valueOf(lai.getLabel());
+                    a.component = cn;
+                    ApplicationInfo aiInfo = lai.getApplicationInfo();
+                    Drawable banner = aiInfo != null ? aiInfo.loadBanner(pm) : null;
+                    a.isBanner = banner != null;
+                    a.art = banner != null ? banner : lai.getIcon(0);
+                    a.isArchived = isApplicationArchived(aiInfo)
+                            || cn.getClassName().startsWith("com.google.android.archive.")
+                            || cn.getClassName().endsWith(".ReactivateActivity");
+                    a.color = sampleColor(a.pkg, a.art);
+                    a.isLightEdge = sampleIsLightEdge(a.pkg, a.art, a.isBanner);
+                    byPkg.put(a.pkg, a);
+                }
+            }
+        } catch (Throwable ignored) {}
 
         // Preserve uncommitted in-memory edits while in Edit/Move/Swap Mode
         if (!isEditMode) {
@@ -1523,6 +1554,7 @@ public class MainActivity extends Activity {
 
         ImageView img = new ImageView(this);
         img.setImageDrawable(app.art);
+        img.setAlpha(app.isArchived ? 0.78f : 1.0f);
         if (app.isBanner) {
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             card.addView(img, new FrameLayout.LayoutParams(-1, -1));
@@ -1530,6 +1562,10 @@ public class MainActivity extends Activity {
             img.setScaleType(ImageView.ScaleType.FIT_CENTER);
             card.addView(img, new FrameLayout.LayoutParams(-1, -1));
             img.setPadding(dp(22), dp(14), dp(22), dp(14));
+        }
+        if (app.isArchived) {
+            card.addView(createArchivedBadge(dp(24), dp(14)),
+                    lp(dp(24), dp(24), Gravity.BOTTOM | Gravity.END, 0, 0, dp(6), dp(6)));
         }
 
         // Focus ring:
@@ -1779,13 +1815,69 @@ public class MainActivity extends Activity {
         };
     }
 
+    static boolean isApplicationArchived(ApplicationInfo info) {
+        if (info == null) return false;
+        try {
+            Object val = ApplicationInfo.class.getField("isArchived").get(info);
+            if (Boolean.TRUE.equals(val)) return true;
+        } catch (Throwable ignored) {}
+        return info.metaData != null && info.metaData.getBoolean("com.android.vending.archive", false);
+    }
+
+    static boolean isActivityArchived(PackageManager pm, ActivityInfo ai) {
+        if (ai == null) return false;
+        if (ai.name != null && (ai.name.startsWith("com.google.android.archive.")
+                || ai.name.endsWith(".ReactivateActivity"))) {
+            return true;
+        }
+        if (isApplicationArchived(ai.applicationInfo)) return true;
+        if (pm != null && ai.packageName != null) {
+            try {
+                ApplicationInfo full = pm.getApplicationInfo(ai.packageName, PackageManager.GET_META_DATA);
+                if (isApplicationArchived(full)) return true;
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private View createArchivedBadge(int badgeSizePx, int iconSizePx) {
+        FrameLayout badge = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xDE10131A);
+        bg.setStroke(dp(1), 0x66FFFFFF);
+        badge.setBackground(bg);
+        badge.setElevation(dp(2));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_archived_cloud);
+        icon.setColorFilter(0xF5FFFFFF);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        badge.addView(icon, new FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.CENTER));
+        return badge;
+    }
+
     private void launchAppItem(App app) {
         if (app == null) return;
         if (VIRTUAL_PKG_BOOST_RAM.equals(app.pkg)) {
             RemoteActions.boostRam(this);
             return;
         }
-        if (app.component == null) return;
+        if (app.component == null) {
+            if (app.isArchived && app.pkg != null) {
+                try {
+                    launch(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + app.pkg))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception e) {
+                    try {
+                        launch(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/apps/details?id=" + app.pkg))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) {}
+                }
+            }
+            return;
+        }
         launch(new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
                 .setComponent(app.component)
@@ -1874,6 +1966,7 @@ public class MainActivity extends Activity {
 
         ImageView previewImg = new ImageView(this);
         previewImg.setImageDrawable(app.art);
+        previewImg.setAlpha(app.isArchived ? 0.78f : 1.0f);
         if (app.isBanner) {
             previewImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
             previewCard.addView(previewImg, new FrameLayout.LayoutParams(-1, -1));
@@ -1882,10 +1975,14 @@ public class MainActivity extends Activity {
             previewCard.addView(previewImg, new FrameLayout.LayoutParams(-1, -1));
             previewImg.setPadding(dp(34), dp(22), dp(34), dp(22));
         }
+        if (app.isArchived) {
+            previewCard.addView(createArchivedBadge(dp(30), dp(17)),
+                    lp(dp(30), dp(30), Gravity.BOTTOM | Gravity.END, 0, 0, dp(8), dp(8)));
+        }
         leftCol.addView(previewCard, new LinearLayout.LayoutParams(dp(280), -2));
 
         TextView appNameView = text(15, "sans-serif-medium", 0xF0FFFFFF);
-        appNameView.setText(app.label);
+        appNameView.setText(app.isArchived ? (app.label + " (Archived)") : app.label);
         appNameView.setGravity(Gravity.CENTER);
         appNameView.setSingleLine(true);
         appNameView.setEllipsize(TextUtils.TruncateAt.END);

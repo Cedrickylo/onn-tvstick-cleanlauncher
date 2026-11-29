@@ -34,6 +34,7 @@ public class HomePreviewView extends View {
     public static class DockItem {
         public Drawable art;
         public boolean banner;
+        public boolean archived;
         public String label;
     }
 
@@ -64,6 +65,7 @@ public class HomePreviewView extends View {
     private final Drawable wifiIcon;
     private final Drawable screensaverIcon;
     private final Drawable settingsIcon;
+    private final Drawable archivedCloudIcon;
 
     public HomePreviewView(Context context) {
         super(context);
@@ -72,6 +74,7 @@ public class HomePreviewView extends View {
         wifiIcon = loadTintedIcon(context, R.drawable.ic_wifi);
         screensaverIcon = loadTintedIcon(context, R.drawable.ic_screensaver);
         settingsIcon = loadTintedIcon(context, R.drawable.ic_settings);
+        archivedCloudIcon = loadTintedIcon(context, R.drawable.ic_archived_cloud);
         setWillNotDraw(false);
         setClipToOutline(true);
         setElevation(14f * d);
@@ -327,6 +330,25 @@ public class HomePreviewView extends View {
         int dt = Math.round((t + b) / 2f - dh / 2f);
         item.art.setBounds(dl, dt, dl + dw, dt + dh);
         item.art.draw(c);
+        if (item.archived) {
+            float badgeSz = 38f * (rw / w);
+            float bx = r - 12f * (rw / w) - badgeSz / 2f;
+            float by = b - 12f * (rh / h) - badgeSz / 2f;
+            paint.setColor(0xDE10131A);
+            c.drawCircle(bx, by, badgeSz / 2f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f);
+            paint.setColor(0x66FFFFFF);
+            c.drawCircle(bx, by, badgeSz / 2f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            if (archivedCloudIcon != null) {
+                float icR = 11f * (rw / w);
+                archivedCloudIcon.setBounds(
+                        Math.round(bx - icR), Math.round(by - icR),
+                        Math.round(bx + icR), Math.round(by + icR));
+                archivedCloudIcon.draw(c);
+            }
+        }
         c.restore();
         paint.setColor(Color.WHITE);
     }

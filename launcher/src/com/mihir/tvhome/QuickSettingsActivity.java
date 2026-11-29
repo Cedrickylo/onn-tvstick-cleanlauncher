@@ -1548,6 +1548,7 @@ public class QuickSettingsActivity extends Activity {
             HomePreviewView.DockItem item = new HomePreviewView.DockItem();
             item.banner = banner != null;
             item.art = banner != null ? banner : ri.loadIcon(pm);
+            item.archived = MainActivity.isActivityArchived(pm, ai);
             item.label = String.valueOf(ri.loadLabel(pm));
             return item;
         } catch (Exception e) {

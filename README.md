@@ -29,7 +29,7 @@ Install everything over Wi-Fi in **one command** on **Windows, macOS, or Linux**
 ### Minimal, Fast Home Screen
 - **Zero ads & zero recommendations** — clean clock, greeting, date, transparent **Now Playing** media widget (album art with soft drop shadow, track title, artist, source app icon & name) tucked cleanly below Date & Time with unclipped text & art shadows, top-right status pills (Wi-Fi, Screensaver, Settings), and a 5-slot **Favorites Bar** dock.
 - **Flexible Wallpapers & Solid Colors (with Live Home Preview)** — choose between **Nature Carousel** (12 curated 1080p nature wallpapers crossfading every 10 minutes), **Static Nature Wallpaper** (pick any single photo), **Custom Local Photo / Folder** (`/sdcard/Pictures/TVHome`, disabled automatically when empty with Solid Color fallback, or system file picker), or **Solid Color** (8 dark & OLED shades using zero wallpaper bitmap RAM). Static Wallpaper and Solid Color pickers show a live left-side 16:9 Home screen preview with your real Favorites dock, clock, and pills as you browse.
-- **Inline Favorites Bar Editor, Hold-OK App Menu & Boost RAM** — hold `OK` on any app card to **Move / Add to Favorites**, **Open**, jump to **View in Play Store** (or **More Info** in Android TV App Settings for sideloaded apps), or **Uninstall** directly. Optional **Boost RAM** tile in All Apps frees background memory while keeping active/paused music players alive (toggleable in Home Settings).
+- **Inline Favorites Bar Editor, Hold-OK App Menu, Archived Indicator & Boost RAM** — archived Play Store apps display a bottom-right cloud-download badge on their tile and `(Archived)` label in the Hold-OK menu. Hold `OK` on any app card to **Move / Add to Favorites**, **Open**, jump to **View in Play Store** (or **More Info** in Android TV App Settings for sideloaded apps), or **Uninstall** directly. Optional **Boost RAM** tile in All Apps frees background memory while keeping active/paused music players alive (toggleable in Home Settings).
 - **Unified dual-ring focus highlight** — deep obsidian inner border with a crisp white outer border on every app card (Favorites and All Apps), ensuring high contrast across both dark and bright banners with zero double-highlight artifacts.
 - **Hardened Launcher & Custom Quick Settings Guard** — `KeyInterceptorService` actively intercepts unintended `launcherx` Home returns and stock Google TV Quick Settings popups (`DashboardHandler`), alongside Doze battery-optimization whitelisting and `RUN_IN_BACKGROUND ignore` on stock `launcherx`, while remaining 100% bootloop-safe.
 - **Built-in Auto Screensaver** — configurable Home idle timeout (`Off`, `1`, `2`, `5`, `10`, `15` minutes) with instant wake on any remote button and `D-Pad Down` quick access to Screensaver settings.
@@ -208,7 +208,7 @@ onn-tvstick-cleanlauncher/
 ├── install.bat / install.sh          # Convenience launchers for Windows / macOS & Linux
 ├── restore.py                        # One-command revert back to stock Google TV
 ├── releases/
-│   └── tvhome-v2.5.apk               # Pre-built signed APK (no SDK required to install)
+│   └── tvhome-v2.5.1.apk             # Pre-built signed APK (no SDK required to install)
 ├── examples/
 │   └── onn-google-tv-xna/debloat.txt # Verified Android 14 bootloop-safe disable list
 ├── tools/
