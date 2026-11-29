@@ -134,11 +134,13 @@ public class MainActivity extends Activity {
     static final String PREF_AUTO_SCREENSAVER_MIN = "auto_screensaver_min";
     static final int DEFAULT_AUTO_SCREENSAVER_MIN = 2;
     static final String PREF_QS_SHOW_NOTIFICATIONS = "qs_show_notifications";
+    static final String PREF_QS_SHOW_GTV_BUTTON = "qs_show_gtv_button";
     static final String PREF_QS_SHOW_MUSIC_PLAYER = "qs_show_music_player";
     static final String PREF_QS_MUSIC_POSITION = "qs_music_position";
     static final String PREF_QS_MUSIC_COMPACT = "qs_music_compact";
     static final String PREF_QS_MUSIC_ART_BG = "qs_music_art_bg";
     static final String PREF_QS_MUSIC_SHOW_PROGRESS = "qs_music_show_progress";
+    static final String PREF_DISABLE_PAGE_TRANSITIONS = "disable_page_transitions";
     static final String PREF_SHOW_RAM_CLEANER = "show_ram_cleaner";
     static final String PREF_WALLPAPER_MODE = "wallpaper_mode";
     static final String PREF_WALLPAPER_STATIC_NAME = "wallpaper_static_name";
@@ -196,6 +198,8 @@ public class MainActivity extends Activity {
     private int glowColor = 0xFF3A3A3A;
     private float glowCenterY = 0.78f;
     private ValueAnimator glowAnim;
+    private ValueAnimator homeScrollAnim;
+    private long lastHomeScrollMs = 0L;
     private int lastFocusedId = View.NO_ID;
     private int lastFocusedDockSlot = -1;
     private String lastFocusedGridPkg = null;
@@ -1658,7 +1662,7 @@ public class MainActivity extends Activity {
                 animateGlow(app.color);
                 fadeGlow(1f, false);
                 if (!suppressFocusScroll) {
-                    scroll.smoothScrollTo(0, 0);
+                    scrollHomeSmoothOrInstant(0);
                     savedScrollY = 0;
                 }
                 if (isGrabbed) updateEditBannerUi();
@@ -2442,6 +2446,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void scrollHomeSmoothOrInstant(int targetY) {
+        if (scroll == null || content == null) return;
+        int max = Math.max(0, content.getHeight() - scroll.getHeight());
+        int clamped = Math.max(0, Math.min(targetY, max));
+        boolean disableTrans = getSharedPreferences("tvhome_prefs", MODE_PRIVATE)
+                .getBoolean(PREF_DISABLE_PAGE_TRANSITIONS, false);
+        long now = SystemClock.uptimeMillis();
+        boolean isFast = (now - lastHomeScrollMs) < 160L;
+        lastHomeScrollMs = now;
+        if (homeScrollAnim != null) {
+            homeScrollAnim.cancel();
+            homeScrollAnim = null;
+        }
+        int curY = scroll.getScrollY();
+        if (disableTrans || isFast || Math.abs(clamped - curY) <= 2) {
+            scroll.scrollTo(0, clamped);
+        } else {
+            homeScrollAnim = ValueAnimator.ofInt(curY, clamped);
+            homeScrollAnim.setDuration(240L);
+            homeScrollAnim.setInterpolator(new DecelerateInterpolator(2.0f));
+            homeScrollAnim.addUpdateListener(a -> scroll.scrollTo(0, (int) a.getAnimatedValue()));
+            homeScrollAnim.start();
+        }
+    }
+
     private void scrollToRow(View tileBox) {
         View row = (View) tileBox.getParent();
         int y = grid.getTop() + row.getTop();
@@ -2451,8 +2480,7 @@ public class MainActivity extends Activity {
         int target = grid.indexOfChild(row) == 0
                 ? hero.getTop() + band.getTop() + dockRow.getTop() - dp(22)
                 : y - (int) (screenH * 0.42f);
-        int max = Math.max(0, content.getHeight() - scroll.getHeight());
-        scroll.smoothScrollTo(0, Math.max(0, Math.min(target, max)));
+        scrollHomeSmoothOrInstant(target);
     }
 
     // ---------------------------------------------------------------- settings & popups

@@ -93,6 +93,7 @@ public class QuickSettingsActivity extends Activity {
     private MaterialMediaPlayerView mediaPlayerView;
     private NotificationsCardView notificationsCardView;
     private boolean prefShowNotifications = true;
+    private boolean prefShowGtvButton = true;
     private boolean prefShowMusicPlayer = true;
     private boolean prefCompactMusic = false;
     private boolean prefMusicArtBg = true;
@@ -278,6 +279,8 @@ public class QuickSettingsActivity extends Activity {
 
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(0x55000000); // Translucent dimming scrim
+        rootLayout.setClipChildren(false);
+        rootLayout.setClipToPadding(false);
 
         // Dismiss area: clicking anywhere outside closes the popup
         View dismissArea = new View(this);
@@ -977,7 +980,8 @@ public class QuickSettingsActivity extends Activity {
                 ? mediaPlayerView.getBottomFocusTarget().getId()
                 : View.NO_ID;
 
-        if (googleTvQsBtn != null) {
+        boolean hasGtvBtn = googleTvQsBtn != null && googleTvQsBtn.getVisibility() == View.VISIBLE;
+        if (hasGtvBtn) {
             googleTvQsBtn.setNextFocusDownId(
                     (musicTop && embeddedMediaTopLeftId != View.NO_ID) ? embeddedMediaTopLeftId : wifiTile.getId());
             googleTvQsBtn.setNextFocusRightId(settingsBtn.getId());
@@ -986,7 +990,9 @@ public class QuickSettingsActivity extends Activity {
 
         settingsBtn.setNextFocusDownId(
                 (musicTop && embeddedMediaTopRightId != View.NO_ID) ? embeddedMediaTopRightId : btTile.getId());
-        settingsBtn.setNextFocusLeftId(googleTvQsBtn != null ? googleTvQsBtn.getId() : wifiTile.getId());
+        settingsBtn.setNextFocusLeftId(hasGtvBtn
+                ? googleTvQsBtn.getId()
+                : (leftMediaTargetId != View.NO_ID ? leftMediaTargetId : settingsBtn.getId()));
         settingsBtn.setNextFocusRightId(settingsBtn.getId());
 
         View firstNotifView = (prefShowNotifications && notificationsCardView != null
@@ -997,7 +1003,7 @@ public class QuickSettingsActivity extends Activity {
 
         int wifiUpId = (musicTop && embeddedMediaBottomId != View.NO_ID)
                 ? embeddedMediaBottomId
-                : (googleTvQsBtn != null ? googleTvQsBtn.getId() : settingsBtn.getId());
+                : (hasGtvBtn ? googleTvQsBtn.getId() : settingsBtn.getId());
         int btUpId = (musicTop && embeddedMediaBottomId != View.NO_ID)
                 ? embeddedMediaBottomId
                 : settingsBtn.getId();
@@ -1034,7 +1040,7 @@ public class QuickSettingsActivity extends Activity {
             if (musicTop) {
                 mediaPlayerView.wireRightFocusTargets(View.NO_ID, View.NO_ID, View.NO_ID);
                 mediaPlayerView.wireUpFocusTargets(
-                        googleTvQsBtn != null ? googleTvQsBtn.getId() : settingsBtn.getId(),
+                        hasGtvBtn ? googleTvQsBtn.getId() : settingsBtn.getId(),
                         settingsBtn.getId());
                 mediaPlayerView.wireDownFocusTarget(wifiTile.getId());
             } else if (musicInside) {
@@ -1093,13 +1099,18 @@ public class QuickSettingsActivity extends Activity {
 
     /**
      * Builds the floating Google Material You Media Player popup immediately to the left of Quick Settings,
-     * dynamically sized to follow the system font scaling cleanly.
+     * dynamically sized to follow the system font scaling cleanly, with shadow-bleed padding so drop shadows never clip.
      */
     private void buildLeftColumn() {
         leftColumn = new LinearLayout(this);
         leftColumn.setOrientation(LinearLayout.VERTICAL);
         leftColumn.setClipChildren(false);
         leftColumn.setClipToPadding(false);
+
+        int shPadH = dp(22);
+        int shPadTop = dp(12);
+        int shPadBot = dp(28);
+        leftColumn.setPadding(shPadH, shPadTop, shPadH, shPadBot);
 
         mediaPlayerView = new MaterialMediaPlayerView(this, new MaterialMediaPlayerView.HostCallbacks() {
             @Override
@@ -1128,8 +1139,8 @@ public class QuickSettingsActivity extends Activity {
         int mediaEndMargin = qsEndMargin + mainCardWidth + dp(14);
 
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                mediaPlayerView.getRecommendedWidthPx(), -2, Gravity.END | Gravity.TOP);
-        clp.setMargins(0, topMargin, mediaEndMargin, 0);
+                mediaPlayerView.getRecommendedWidthPx() + shPadH * 2, -2, Gravity.END | Gravity.TOP);
+        clp.setMargins(0, Math.max(0, topMargin - shPadTop), Math.max(0, mediaEndMargin - shPadH), 0);
         rootLayout.addView(leftColumn, clp);
         setupDpadNavigation();
     }
@@ -1147,7 +1158,7 @@ public class QuickSettingsActivity extends Activity {
 
     /**
      * Applies Home Settings Quick Panel visibility & placement preferences:
-     * - Show/hide TV Notifications
+     * - Show/hide TV Notifications & Google TV header button
      * - Show/hide Material You Music Player
      * - Music Player placement ("left", "top" between Date & Time and tiles, or "inside" between tiles & notifications)
      * - Album art background vs solid card with left-side album art, plus progress bar & timestamp visibility
@@ -1155,10 +1166,14 @@ public class QuickSettingsActivity extends Activity {
     private void applyQuickSettingsLayoutPrefs() {
         SharedPreferences sp = getSharedPreferences("tvhome_prefs", MODE_PRIVATE);
         prefShowNotifications = sp.getBoolean(MainActivity.PREF_QS_SHOW_NOTIFICATIONS, true);
+        prefShowGtvButton = sp.getBoolean(MainActivity.PREF_QS_SHOW_GTV_BUTTON, true);
         prefShowMusicPlayer = sp.getBoolean(MainActivity.PREF_QS_SHOW_MUSIC_PLAYER, true);
         prefCompactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
         prefMusicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
         prefMusicShowProgress = sp.getBoolean(MainActivity.PREF_QS_MUSIC_SHOW_PROGRESS, true);
+        if (googleTvQsBtn != null) {
+            googleTvQsBtn.setVisibility(prefShowGtvButton ? View.VISIBLE : View.GONE);
+        }
         String rawPos = sp.getString(MainActivity.PREF_QS_MUSIC_POSITION, MainActivity.QS_MUSIC_POS_LEFT);
         if (MainActivity.QS_MUSIC_POS_TOP.equals(rawPos)) {
             prefMusicPosition = MainActivity.QS_MUSIC_POS_TOP;
@@ -4242,7 +4257,27 @@ public class QuickSettingsActivity extends Activity {
         slideContentLayout.addView(rowRamCleaner);
         focusableRows.add(rowRamCleaner);
 
+        boolean disablePageTransitions = sp.getBoolean(MainActivity.PREF_DISABLE_PAGE_TRANSITIONS, false);
+        View rowDisableTransitions = createTogglePanelRow(
+                R.drawable.ic_launcher_tune,
+                "Disable Page Transitions",
+                disablePageTransitions
+                        ? "Instant jump scrolling with no transition"
+                        : "Smooth scroll transitions (auto-instant on fast scroll)",
+                disablePageTransitions,
+                () -> {
+                    lastHomeSettingsFocusedTag = "hs_disable_transitions";
+                    sp.edit().putBoolean(MainActivity.PREF_DISABLE_PAGE_TRANSITIONS, !disablePageTransitions).apply();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowDisableTransitions.setTag("hs_disable_transitions");
+        slideContentLayout.addView(rowDisableTransitions);
+        focusableRows.add(rowDisableTransitions);
+
         boolean showNotifs = sp.getBoolean(MainActivity.PREF_QS_SHOW_NOTIFICATIONS, true);
+        boolean showGtvButton = sp.getBoolean(MainActivity.PREF_QS_SHOW_GTV_BUTTON, true);
         boolean showMusic = sp.getBoolean(MainActivity.PREF_QS_SHOW_MUSIC_PLAYER, true);
         boolean compactMusic = sp.getBoolean(MainActivity.PREF_QS_MUSIC_COMPACT, false);
         boolean musicArtBg = sp.getBoolean(MainActivity.PREF_QS_MUSIC_ART_BG, true);
@@ -4266,6 +4301,23 @@ public class QuickSettingsActivity extends Activity {
         rowQsNotifs.setTag("qs_show_notifs");
         slideContentLayout.addView(rowQsNotifs);
         focusableRows.add(rowQsNotifs);
+
+        View rowQsGtvBtn = createTogglePanelRow(
+                R.drawable.ic_gtv_quick_settings,
+                "Show Google TV Button",
+                showGtvButton ? "Google TV Quick Settings button shown in header" : "Hidden from Quick Settings header",
+                showGtvButton,
+                () -> {
+                    lastHomeSettingsFocusedTag = "qs_show_gtv_btn";
+                    sp.edit().putBoolean(MainActivity.PREF_QS_SHOW_GTV_BUTTON, !showGtvButton).apply();
+                    applyQuickSettingsLayoutPrefs();
+                    View restore = refreshHomeSettingsUi(false);
+                    if (restore != null) restore.post(restore::requestFocus);
+                }
+        );
+        rowQsGtvBtn.setTag("qs_show_gtv_btn");
+        slideContentLayout.addView(rowQsGtvBtn);
+        focusableRows.add(rowQsGtvBtn);
 
         View rowQsMusic = createTogglePanelRow(
                 R.drawable.ic_music_note,

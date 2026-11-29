@@ -24,6 +24,7 @@ public class KeyInterceptorService extends AccessibilityService {
     private long lastHomeRedirectMs = 0L;
     private long lastQsRedirectMs = 0L;
     private static volatile long allowGoogleTvQsUntilMs = 0L;
+    private static volatile boolean googleTvQsSessionActive = false;
     private boolean homeLongPressTriggered = false;
     private boolean homePressedDuringDream = false;
 
@@ -100,7 +101,7 @@ public class KeyInterceptorService extends AccessibilityService {
                 if (isDreamPackage(pkg)) {
                     isDreamActive = true;
                 } else {
-                    checkAndEnforceCustomLauncher(pkg, cls);
+                    checkAndEnforceCustomLauncher(pkg, cls, true);
                 }
             }
         } catch (Exception ignored) { }
@@ -133,7 +134,8 @@ public class KeyInterceptorService extends AccessibilityService {
     public static boolean openGoogleTvQuickSettings() {
         KeyInterceptorService inst = sInstance;
         if (inst == null) return false;
-        allowGoogleTvQsUntilMs = SystemClock.uptimeMillis() + 3500L;
+        googleTvQsSessionActive = true;
+        allowGoogleTvQsUntilMs = SystemClock.uptimeMillis() + 6000L;
         inst.handler.postDelayed(() -> {
             try {
                 boolean ok = inst.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
@@ -228,8 +230,13 @@ public class KeyInterceptorService extends AccessibilityService {
         if (!"com.android.systemui".equals(pkg)) {
             isDreamActive = false;
         }
+        if (!"com.google.android.apps.tv.launcherx".equals(pkg)
+                && !"com.android.systemui".equals(pkg)
+                && SystemClock.uptimeMillis() > allowGoogleTvQsUntilMs) {
+            googleTvQsSessionActive = false;
+        }
 
-        checkAndEnforceCustomLauncher(pkg, cls);
+        checkAndEnforceCustomLauncher(pkg, cls, type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
     }
 
     private boolean isAllowedLauncherxScreen(String cls) {
@@ -245,17 +252,32 @@ public class KeyInterceptorService extends AccessibilityService {
                 || cls.contains("BluetoothValidation");
     }
 
-    private void checkAndEnforceCustomLauncher(String pkg, String cls) {
+    private void checkAndEnforceCustomLauncher(String pkg, String cls, boolean isWindowState) {
         long now = SystemClock.uptimeMillis();
         if ("com.google.android.apps.tv.launcherx".equals(pkg)) {
-            if (cls != null && cls.contains("DashboardHandler")) {
-                if (now > allowGoogleTvQsUntilMs && now - lastQsRedirectMs > 600) {
+            boolean isDashboard = cls != null && cls.contains("Dashboard");
+            boolean isStockHomeCls = cls != null && (cls.contains("MainActivity")
+                    || cls.contains("HomeActivity")
+                    || cls.contains("LauncherActivity")
+                    || cls.endsWith(".Home"));
+            if (isDashboard) {
+                if (googleTvQsSessionActive || now <= allowGoogleTvQsUntilMs) {
+                    googleTvQsSessionActive = true;
+                    return;
+                }
+                if (now - lastQsRedirectMs > 600) {
                     lastQsRedirectMs = now;
                     android.util.Log.i("TVKey", "Redirecting unintended Google TV Quick Settings -> TV Home QS");
                     performGlobalAction(GLOBAL_ACTION_BACK);
                     handler.postDelayed(() -> openQuickSettingsFromRemote(false), 120L);
                 }
                 return;
+            }
+            if (googleTvQsSessionActive || now <= allowGoogleTvQsUntilMs) {
+                if (!isStockHomeCls || !isWindowState) {
+                    return;
+                }
+                googleTvQsSessionActive = false;
             }
             if (!isAllowedLauncherxScreen(cls) && now - lastHomeRedirectMs > 220) {
                 lastHomeRedirectMs = now;
@@ -389,6 +411,7 @@ public class KeyInterceptorService extends AccessibilityService {
     }
 
     private void performShortHomeAction() {
+        googleTvQsSessionActive = false;
         boolean closedQs = QuickSettingsActivity.closeIfOpen();
         if (MainActivity.isInForeground()) {
             MainActivity.handleHomeKey();

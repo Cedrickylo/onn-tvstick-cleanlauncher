@@ -201,7 +201,9 @@ public class MaterialMediaPlayerView extends FrameLayout {
         setClickable(true);
         setFocusable(false);
         setClipToOutline(true);
-        setElevation(dp(16));
+        setElevation(dp(12));
+        setOutlineSpotShadowColor(0x99000000);
+        setOutlineAmbientShadowColor(0x55000000);
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
@@ -754,7 +756,7 @@ public class MaterialMediaPlayerView extends FrameLayout {
         if (this.embeddedInsideQuickSettings != embedded) {
             this.embeddedInsideQuickSettings = embedded;
             this.cardCornerDp = embedded ? 16f : 22f;
-            setElevation(embedded ? 0f : dp(16));
+            setElevation(embedded ? 0f : dp(12));
             if (cardBorderDrawable != null) {
                 cardBorderDrawable.setCornerRadius(dp(cardCornerDp));
             }

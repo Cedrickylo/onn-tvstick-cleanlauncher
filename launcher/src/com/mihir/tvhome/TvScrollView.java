@@ -1,19 +1,26 @@
 package com.mihir.tvhome;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ScrollView;
 
 /**
- * Android TV-optimized ScrollView that scrolls when the focused item
- * moves past the middle area of the viewport, keeping the active highlight
- * comfortably centered like official Google TV / Android TV menus.
+ * Android TV-optimized ScrollView that smoothly glides toward the focused item
+ * (keeping it comfortably centered) when navigating at normal pace, and switches
+ * cleanly to instant scrolling during rapid key repeats or when transitions are disabled.
  */
 public class TvScrollView extends ScrollView {
 
+    private static final long FAST_SCROLL_MS = 160L;
+
     private int maxHeightPx = 0;
+    private ValueAnimator scrollAnim;
+    private long lastScrollReqMs = 0L;
 
     public TvScrollView(Context context) {
         super(context);
@@ -54,7 +61,7 @@ public class TvScrollView extends ScrollView {
     public void centerFocusedChild(View focused) {
         if (focused == null) return;
         post(() -> {
-            if (!isAttachedToWindow() || focused.getParent() == null) return;
+            if (!isAttachedToWindow() || focused.getParent() == null || getChildCount() == 0) return;
 
             int[] scrollCoords = new int[2];
             int[] focusCoords = new int[2];
@@ -68,33 +75,46 @@ public class TvScrollView extends ScrollView {
             int focusCenterInViewport = (focusCoords[1] - scrollCoords[1]) + (focused.getHeight() / 2);
 
             int deltaY = focusCenterInViewport - viewportCenter;
-            if (Math.abs(deltaY) > 8) {
-                smoothScrollBy(0, deltaY);
+            int maxScroll = Math.max(0, getChildAt(0).getHeight() - viewportHeight);
+            int curScroll = getScrollY();
+            int targetY = Math.max(0, Math.min(maxScroll, curScroll + deltaY));
+            if (Math.abs(targetY - curScroll) <= 6) return;
+
+            boolean disabled = getContext()
+                    .getSharedPreferences("tvhome_prefs", Context.MODE_PRIVATE)
+                    .getBoolean(MainActivity.PREF_DISABLE_PAGE_TRANSITIONS, false);
+            long now = SystemClock.uptimeMillis();
+            boolean isFast = (now - lastScrollReqMs) < FAST_SCROLL_MS;
+            lastScrollReqMs = now;
+
+            if (scrollAnim != null) {
+                scrollAnim.cancel();
+                scrollAnim = null;
+            }
+            if (disabled || isFast) {
+                scrollTo(0, targetY);
+            } else {
+                scrollAnim = ValueAnimator.ofInt(curScroll, targetY);
+                scrollAnim.setDuration(220L);
+                scrollAnim.setInterpolator(new DecelerateInterpolator(2.0f));
+                scrollAnim.addUpdateListener(a -> scrollTo(0, (int) a.getAnimatedValue()));
+                scrollAnim.start();
             }
         });
     }
 
     @Override
-    protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
-        if (getChildCount() == 0) return 0;
-
-        int height = getHeight();
-        if (height <= 0) return 0;
-
-        int scrollY = getScrollY();
-        int maxScroll = Math.max(0, getChildAt(0).getHeight() - height);
-
-        int screenCenter = scrollY + (height / 2);
-        int rectCenter = rect.centerY();
-
-        int delta = rectCenter - screenCenter;
-
-        if (scrollY + delta < 0) {
-            delta = -scrollY;
-        } else if (scrollY + delta > maxScroll) {
-            delta = maxScroll - scrollY;
+    protected void onDetachedFromWindow() {
+        if (scrollAnim != null) {
+            scrollAnim.cancel();
+            scrollAnim = null;
         }
+        super.onDetachedFromWindow();
+    }
 
-        return delta;
+    @Override
+    protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
+        // Prevent synchronous ScrollView jumps before our adaptive transition runs.
+        return 0;
     }
 }
